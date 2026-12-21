@@ -417,8 +417,9 @@ Run from `~/t3os`, for what the user chose:
     the email and repeat it: whoever owns that account can control the box. A free
     account links 3 machines.
   - No Tailscale and no T3 account, local network only:
-    `ssh <name> 't3 pair --ttl 1h --label <this machine>'`. Use the link in the line
-    `Pairing URL`.
+    `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair --ttl 1h --label <this machine>'`.
+    Use the link in the line `Pairing URL`. On a new box `t3 up` changes nothing. If it was
+    off, it returns before the server has restarted, so the pause matters.
 
   With the first and the last, give the user the link to paste in T3 Code under Settings,
   Environments, Add environment. The link is a secret.

@@ -167,7 +167,7 @@ Choose one:
 |---|---|
 | Tailscale | `ssh t3os 't3 pair --tailscale --ttl 1h'` |
 | [T3 Connect](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md): from anywhere, with a T3 account | `ssh t3os t3 connect --for you@example.com` |
-| Your own network only | `ssh t3os 't3 pair --ttl 1h'` |
+| Your own network only | `ssh t3os 't3 up --lan --yes; sleep 10; t3 pair --ttl 1h'` |
 
 - **T3 Connect** prints a code. In T3 Code, open your account menu, then **T3
   Connect**, and approve the same code. Check your email address in the command.

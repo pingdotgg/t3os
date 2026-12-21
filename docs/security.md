@@ -26,7 +26,9 @@ Never sign in to your email, your bank or your password manager on this PC.
   One password of 8 characters opens all of them. Limit access in your
   [Tailscale policy](https://tailscale.com/kb/1018/acls) if you share your tailnet.
 - **T3 Code** accepts connections from your own network and your tailnet, on port 3773.
-  Each device needs a pairing code. To turn this off, run `ssh t3os t3 up --no-lan`.
+  Each device needs a pairing code. On your own network the connection is plain HTTP, so
+  somebody on the same network could read it. In an office or a dorm, turn this off with
+  `ssh t3os t3 up --no-lan`, and use Tailscale or T3 Connect.
 - Password login over SSH is off. Login at the PC's own keyboard is locked, unless
   you set a password.
 

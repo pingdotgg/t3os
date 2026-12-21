@@ -27,6 +27,7 @@ umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$root/stick/.cache/vm
 port=2222
+t3_port=2223
 fail() { echo "vm-install: FAIL: $*" >&2; exit 1; }
 [[ -w /dev/kvm ]] || fail "no access to /dev/kvm"
 
@@ -79,7 +80,7 @@ qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 6 -m 10G -display non
   -device nvme,drive=disk,serial=t3ostest,bootindex=1 \
   -drive if=none,id=usb,format=raw,readonly=on,file="$work/t3os.iso" \
   -device qemu-xhci -device usb-storage,drive=usb,removable=on,bootindex=2 \
-  -netdev user,id=lan,hostfwd=tcp:127.0.0.1:$port-:22 -device virtio-net-pci,netdev=lan \
+  -netdev user,id=lan,hostfwd=tcp:127.0.0.1:$port-:22,hostfwd=tcp:127.0.0.1:$t3_port-:3773 -device virtio-net-pci,netdev=lan \
   -rtc base="$(date -u -d "${RTC_OFFSET:-+400 days}" +%Y-%m-%dT%H:%M:%S)" \
   -serial file:"$work/serial.log" &
 vm=$!
@@ -154,9 +155,8 @@ box 'sudo systemctl restart chrony && chronyc waitsync 30 >/dev/null; chronyc -N
 
 echo "== services"
 box 'systemctl --user is-active t3os-update-agents.timer t3code.service' || fail "a user service is not active"
-# Other devices must reach T3 Code at the address of the box, and need a pairing code.
-box 'ip=$(ip -4 route get 1.1.1.1 | sed -n "s/.* src \([0-9.]*\).*/\1/p"); echo "T3 Code at $ip:"
-  curl -fsS -m 10 --retry 5 --retry-connrefused "http://$ip:3773/api/auth/session" | grep -o "\"authenticated\":false"' ||
+# From outside the box, through its firewall, as another device on the network.
+curl -fsS -m 10 --retry 5 --retry-all-errors "http://127.0.0.1:$t3_port/api/auth/session" | grep -o '"authenticated":false' ||
   fail "T3 Code does not accept other devices, or lets them in without a pairing code"
 
 echo "== storage"
