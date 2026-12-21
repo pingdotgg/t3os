@@ -179,7 +179,10 @@ t3code() {
   as_user 'mkdir -p ~/.t3/userdata && if [ ! -e ~/.t3/userdata/settings.json ]; then
     (umask 077 && echo "{\"keepAwakeWhileAgentsWork\":false}" >~/.t3/userdata/settings.json)
   fi'
-  as_user 't3 service install'
+  # `t3 service install` alone listens only on the box itself, so no other device
+  # could connect directly. With --lan, private networks and the tailnet reach it, and
+  # each device needs a pairing code.
+  as_user 't3 up --lan --yes'
 }
 
 # Give each download one retry. Leave SSH and the desktop usable if it fails.

@@ -406,7 +406,8 @@ Run from `~/t3os`, for what the user chose:
   - API key: pipe it to `codex login --with-api-key` on the box.
   - Proxy: add a model provider to `~/.codex/config.toml` on the box.
 - **T3 Code:** skip this if the user does not use it. `ssh <name>`, then `claude` or
-  `codex`, is enough. The box's server listens on the box only, so choose a way in:
+  `codex`, is enough. The box's server already accepts devices on its own
+  network and tailnet that have a pairing code. Choose a way in:
   - Tailscale: `ssh <name> 't3 pair --tailscale --ttl 1h --label <this machine>'`.
     It needs MagicDNS and HTTPS certificates. If it says that Serve is not
     enabled, the user turns them on at https://login.tailscale.com/admin/dns.
@@ -416,8 +417,8 @@ Run from `~/t3os`, for what the user chose:
     the email and repeat it: whoever owns that account can control the box. A free
     account links 3 machines.
   - No Tailscale and no T3 account, local network only:
-    `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair --ttl 1h --label <this machine>'`.
-    The pause matters: `t3 up` returns before the server has restarted.
+    `ssh <name> 't3 pair --ttl 1h --label <this machine>'`. Use the link in the line
+    `Pairing URL`.
 
   With the first and the last, give the user the link to paste in T3 Code under Settings,
   Environments, Add environment. The link is a secret.

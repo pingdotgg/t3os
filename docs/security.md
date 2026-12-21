@@ -18,14 +18,15 @@ Never sign in to your email, your bank or your password manager on this PC.
 
 | From | What they reach |
 |---|---|
-| Your home network | SSH, with your key only. The name `t3os.local`. Each server that listens on all addresses. |
-| Your tailnet | The same, the agent screens, and T3 Code after you pair it with `--tailscale` |
+| Your home network | SSH, with your key only. The name `t3os.local`. T3 Code, with a pairing code. Each server that listens on all addresses. |
+| Your tailnet | The same, and the agent screens |
 | The internet | SSH, with your key only, and Tailscale's own port. Most home routers block these too. |
 
 - **Agent screens** use VNC. They listen on the PC itself and on your tailnet.
   One password of 8 characters opens all of them. Limit access in your
   [Tailscale policy](https://tailscale.com/kb/1018/acls) if you share your tailnet.
-- **T3 Code** listens on the PC itself only, until you turn on network access.
+- **T3 Code** accepts connections from your own network and your tailnet, on port 3773.
+  Each device needs a pairing code. To turn this off, run `ssh t3os t3 up --no-lan`.
 - Password login over SSH is off. Login at the PC's own keyboard is locked, unless
   you set a password.
 

@@ -154,6 +154,10 @@ box 'sudo systemctl restart chrony && chronyc waitsync 30 >/dev/null; chronyc -N
 
 echo "== services"
 box 'systemctl --user is-active t3os-update-agents.timer t3code.service' || fail "a user service is not active"
+# Other devices must reach T3 Code at the address of the box, and need a pairing code.
+box 'ip=$(ip -4 route get 1.1.1.1 | sed -n "s/.* src \([0-9.]*\).*/\1/p"); echo "T3 Code at $ip:"
+  curl -fsS -m 10 --retry 5 --retry-connrefused "http://$ip:3773/api/auth/session" | grep -o "\"authenticated\":false"' ||
+  fail "T3 Code does not accept other devices, or lets them in without a pairing code"
 
 echo "== storage"
 box 'findmnt -R -o TARGET,SOURCE,FSTYPE /home; df -h / /home ~/.t3/userdata'
