@@ -288,7 +288,7 @@ elif grep -q '^t3os: .* failed$' "$state/tools.log"; then
 else
   status "ready: ssh $user@$(hostname) $ts"
 fi
-count_install
+count_install || true
 # Always reboot once: the new kernels, the RAM that kdump held, and the user's new
 # GPU groups (for the agent screen) all take effect only after a reboot. The
 # done stamp keeps this unit from running again.
