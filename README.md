@@ -85,11 +85,12 @@ No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a
 
 **This is Alpha Release 0.0.1.** It is early, and things will break.
 
-Checked on 2026-12-20.
+Checked on 2026-12-21.
 
-**Tested:** four mini PCs (AMD Ryzen, Intel Core Ultra) and two servers run t3os, with
-versions from before this release. The full install of this release passes in virtual
-machines, the smallest with 8 GB of RAM and a 64 GB disk.
+**Tested:** this release on a Minisforum mini PC (AMD Ryzen 7 255), installed over Wi-Fi. Its
+first start took 10 minutes, and no step failed. Three more mini PCs (AMD Ryzen, Intel Core
+Ultra) and two servers run versions from before this release. The full install also passes in
+virtual machines, the smallest with 8 GB of RAM and a 64 GB disk.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
