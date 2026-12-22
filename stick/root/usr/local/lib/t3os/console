@@ -5,10 +5,39 @@
 # first column (the t3os command changes it after an update), and `  t3os: STATUS`
 # (tests/vm-install.sh waits for it). No other line may start with `t3os `.
 # The mark uses full blocks only, because the console font has no half blocks.
+#
+# The bar says what a person has to know: pink, it works. Yellow, something needs a look.
+# Green, it is ready. It comes last, so a small screen shows it too.
 set -euo pipefail
 pink=$'\e[95m' gray=$'\e[90m' off=$'\e[0m'
-status=$1
+# agetty reads a backslash as an escape.
+status=${1//\\/\\\\}
 shift
+yellow_bar=$'\e[30;43m' green_bar=$'\e[30;42m' pink_bar=$'\e[97;45m'
+bar() { printf '%s%-76s%s\n' "$1" '' "$off" "$1" "  $2" "$off" "$1" '' "$off"; }
+steps=10 # in t3os-firstboot
+case $status in
+  "waiting for internet: no network card"*)
+    color=$yellow_bar title="NO NETWORK CARD FOUND"
+    text="Plug in a USB Ethernet adapter with a cable. Setup goes on by itself." ;;
+  "waiting for internet"*)
+    color=$yellow_bar title="NO INTERNET YET"
+    text="Plug in a network cable. If you use Wi-Fi: is the PC near the router, and was the
+  password right? Setup goes on by itself as soon as it is online." ;;
+  *" failed, retrying in "*)
+    color=$yellow_bar title="A STEP FAILED. IT TRIES AGAIN BY ITSELF"
+    text="You do not have to do anything yet. Is this still here in 15 minutes? Then give
+  your agent a photo of this screen." ;;
+  *incomplete*)
+    color=$yellow_bar title="READY, BUT SOMETHING IS MISSING"
+    text="The PC works. Give your agent a photo of this screen, and it installs the rest." ;;
+  ready*)
+    color=$green_bar title="READY"
+    text="You can take away the screen and the keyboard. Your agent does the rest." ;;
+  *)
+    color=$pink_bar title="SETTING UP: STEP $(($# < steps ? $# + 1 : steps)) OF $steps"
+    text="This takes 10 to 30 minutes. Do not turn the PC off." ;;
+esac
 release=$(/usr/local/lib/t3os/release || echo "unknown version")
 {
   # Clear the screen first, so each new status replaces the last one.
@@ -28,5 +57,7 @@ $pink
 MARK
   printf 't3os %s\nUbuntu 26.04 \\n (\\l)\n\n  IPv4: \\4\n' "$release"
   for step; do printf '%s  ■ %s%s\n' "$gray" "$step" "$off"; done
-  printf '  t3os: %s\n\n' "$status"
+  echo
+  bar "$color" "$title"
+  printf '\n  %s\n\n  t3os: %s\n\n' "$text" "$status"
 } >/etc/issue

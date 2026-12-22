@@ -5,6 +5,7 @@
 set -eux
 umask 022 # cp must keep the modes that build.sh set
 src=/cdrom/t3os
+sh "$src/screen.sh" step 3 || true
 t=/target
 
 . "$src/settings"
@@ -67,3 +68,4 @@ curtin in-target -- systemctl mask sleep.target suspend.target hibernate.target 
 # /tmp on disk. The 26.04 default is a RAM tmpfs that agents fill.
 curtin in-target -- systemctl mask tmp.mount
 curtin in-target -- /usr/local/lib/t3os/console "first boot pending"
+sh "$src/screen.sh" step 4 || true

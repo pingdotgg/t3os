@@ -300,6 +300,11 @@ them off in the firmware setup. Before anyone connects a disk with an older Ubun
 again, read
 [this catch](../README.md#the-pc-does-not-start-with-a-disk-from-an-older-ubuntu).
 
+**The box's screen has one colored bar.** Pink: it works, wait. Yellow: nothing broke, but
+the user has to do something, and the screen says what. Red: something broke. Yellow and red
+screens end with a code such as `DISK-NOT-EMPTY`. Ask for a photo of them. `stick/screen.sh`
+and `stick/early.sh` have each code. The full log is on Alt+F1.
+
 Guide the user one step at a time:
 
 1. Put the drive in the box. Connect Ethernet if they can. Power on.
@@ -315,7 +320,7 @@ Guide the user one step at a time:
    restart and pick ERASE.
 4. The install takes a few minutes, with no network. The box then reboots.
    Have them pull the drive then. If it stays in, the box does not install again,
-   but a box that starts USB drives first stops with "is not empty".
+   but a box that starts USB drives first stops with the yellow `DISK-NOT-EMPTY`.
 5. First boot runs by itself for 10 to 30 minutes. After a power cut it goes on
    where it was. The screen shows each step
    and ends with SSH details. If a step stalls for more than 15 minutes,
