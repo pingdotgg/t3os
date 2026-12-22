@@ -332,17 +332,18 @@ echo "after the error"
     def test_the_ping_says_only_that_an_install_finished(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         ping = "count_install() {" + text.split("\ncount_install() {", 1)[1].split("\nEOF\n}\n", 1)[0] + "\nEOF\n}\n"
-        script = "set -Eeuo pipefail\ntrap 'echo trapped' ERR\n" \
-            'curl() { echo "${@: -1}" >>urls; cat >body; return 6; }\n' + ping + "count_install\necho rebooting"
-        for on in ("1", "0"):
+        script = "set -Eeuo pipefail\nstate=$PWD\ntrap 'echo trapped' ERR\n" \
+            'curl() { echo "${@: -1}" >>urls; cat >body; return 6; }\n' + ping + "count_install\ncount_install\necho rebooting"
+        for on in ("1", "0", None):  # None: settings from before the ping
             with self.subTest(on=on), tempfile.TemporaryDirectory() as tmp:
                 result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True,
-                                        env={"T3OS_INSTALL_PING": on, "PATH": os.environ["PATH"]})
+                                        env={"PATH": os.environ["PATH"]} | ({"T3OS_INSTALL_PING": on} if on else {}))
                 # A failed ping does not stop first boot.
                 self.assertEqual((result.returncode, result.stdout), (0, "rebooting\n"), result.stderr)
                 self.assertEqual(Path(tmp, "body").exists(), on == "1")
-                if on == "0":
+                if on != "1":
                     continue
+                # Running first boot again does not send it again.
                 self.assertEqual(Path(tmp, "urls").read_text(), "https://ingest.t3.codes/v2/events\n")
                 body = json.loads(Path(tmp, "body").read_text())
                 (event,) = body.pop("events")
