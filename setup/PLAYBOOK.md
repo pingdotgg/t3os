@@ -133,6 +133,8 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
 - **Codex here.** Is there a `~/.codex/auth.json`? Does `~/.codex/config.toml` have
   `model_provider` or a `[model_providers.*]` table?
 - **T3 Code here.** `t3 --version`, or the name of the app. "nightly" in it means nightly.
+  `t3 connect status --json` with `"linked": true` means that they use T3 Connect. It does
+  not show the email of the account, so take their git or GitHub email as a guess.
 - **USB drives.** `diskutil list external physical` on macOS,
   `lsblk -dno NAME,TRAN,SIZE,MODEL` on Linux. Section 7 has the details.
 - **Names in use.** `Host` lines in `~/.ssh/config`, and the machines on the tailnet.
@@ -153,6 +155,7 @@ Choose each line yourself:
 | Claude Code, Codex | As on this machine: the same proxy, API key or login. Leave out what is not here |
 | GitHub | If `gh` is signed in: the same login, a new SSH key for the box, the same git name, and signed commits if they are on here |
 | T3 Code | The channel on this machine, or stable |
+| How T3 Code reaches the box | T3 Connect if it is linked here, also when there is a tailnet. The line names the email of the account, so the user can correct it. With no email to guess, ask for it at the end. Without T3 Connect here, a pairing link over Tailscale or the local network |
 | Agent screens | Always on. Do not mention them |
 
 Earlier settings in `~/.config/t3os/build.env` win over a guess, except for the name and an
@@ -170,7 +173,8 @@ line that does not apply:
 > - **SSH:** this Mac and your GitHub keys can log in.
 > - **Claude Code and Codex:** set up like here, with your proxy and your ChatGPT login.
 > - **GitHub:** your login, a new SSH key for the PC, and signed commits as Mona Octocat.
-> - **T3 Code:** nightly, like here.
+> - **T3 Code:** nightly, like here. The PC joins your T3 Connect account,
+>   `octocat@example.com`. You approve it once in T3 Code.
 >
 > It takes about an hour, mostly waiting. Agents on the PC can do everything without a
 > password. The USB drive holds your Wi-Fi password, so keep it private.
@@ -449,21 +453,24 @@ box's services. Run the rest in parallel.
     minutes. For an API key, pipe it to `codex login --with-api-key`.
 - **T3 Code:** skip this if the user does not use it. `ssh <name>`, then `claude` or
   `codex`, is enough. The box's server already accepts devices on its own
-  network and tailnet that have a pairing code. Choose a way in:
+  network and tailnet that have a pairing code. Use the first way that fits:
+  - T3 Connect, when this machine uses it or the user has no Tailscale. There is no link to
+    paste, and the box then appears on each device of the account. Do this at the same time
+    as the Tailscale click, so the user does both in one go. Run
+    `ssh <name> 't3 connect --for <their T3 account email> --json'` with the email from the
+    plan, and show the user the code. They approve it in T3 Code, in the account menu under
+    T3 Connect. `ssh <name> t3 connect request status` shows when it is done. Never send it to
+    an email that the user did not see in the plan or give you: whoever owns that account can
+    control the box. A free account links 3 machines.
   - Tailscale: `ssh <name> 't3 pair --tailscale --ttl 1h --label <this machine>'`.
     It needs MagicDNS and HTTPS certificates. If it says that Serve is not
     enabled, the user turns them on at https://login.tailscale.com/admin/dns.
-  - No Tailscale: T3 Connect works from anywhere. Run
-    `ssh <name> 't3 connect --for <their T3 account email> --json'` and show the user
-    the code. They approve it in T3 Code, in the account menu under T3 Connect. Ask for
-    the email and repeat it: whoever owns that account can control the box. A free
-    account links 3 machines.
   - No Tailscale and no T3 account, local network only:
     `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair --ttl 1h --label <this machine>'`.
     Use the link in the line `Pairing URL`. On a new box `t3 up` changes nothing. If it was
     off, it returns before the server has restarted, so the pause matters.
 
-  With the first and the last, give the user the link to paste in T3 Code under Settings,
+  With the last two, give the user the link to paste in T3 Code under Settings,
   Environments, Add environment. The link is a secret.
 
 ## 12. Check it
