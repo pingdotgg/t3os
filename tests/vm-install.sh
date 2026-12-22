@@ -148,6 +148,9 @@ for source in 'date +%s' 'cat /sys/class/rtc/rtc0/since_epoch'; do
   echo "$source: $error s"
   ((error >= -5 && error <= 5)) || fail "the clock is $error s wrong"
 done
+# With no time server, first boot must not wait for chrony. The boots after it do.
+box '! journalctl -b -1 -u chrony-wait -o cat | grep Starting && journalctl -b -u chrony-wait -o cat | grep Starting' ||
+  fail "chrony-wait ran in first boot, or not after it"
 block_time -D
 box 'sudo systemctl restart chrony && chronyc waitsync 30 >/dev/null; chronyc -N sources
   chronyc -c -N sources | awk -F, "\$3 == \"time.cloudflare.com\" && \$6 > 0 { ok = 1 } END { exit !ok }"' ||

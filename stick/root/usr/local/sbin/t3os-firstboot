@@ -235,8 +235,9 @@ EOF
 }
 
 # apt's daily jobs can hold the package lock for minutes on a fresh box.
-# Pause them until first boot is done.
-systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service || true
+# Mask them until the restart at the end: an update of apt starts stopped timers again, and
+# after a clock correction they can be overdue.
+systemctl mask --runtime --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service || true
 # Linux keeps new files in memory for up to 30 seconds. A power cut then left files of
 # package scripts empty, such as the list of certificates. Until the restart at the end,
 # write them within 2 seconds.
@@ -272,7 +273,6 @@ finished=()
 # The packages of first boot take about 2 GB of the root volume.
 apt-get clean || true
 rm -f /var/cache/t3os/*.deb
-systemctl start apt-daily.timer apt-daily-upgrade.timer || true
 ts=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
 # late.sh writes the tags file only when the stick had a key. _SYSTEMD_UNIT leaves out the
 # lines of systemd, which do not say why.
