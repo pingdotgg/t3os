@@ -144,7 +144,7 @@ Choose each line yourself:
 
 | Line | Choose |
 |---|---|
-| USB drive | The one that is plugged in, by model and size |
+| USB drive | The one that is plugged in, by model and size. A backup disk is a USB drive too, so choose it yourself only up to 256 GB and without personal files |
 | Name | `t3os`. If that name is in use, `t3os-2` and so on |
 | Login, time zone | As on this machine |
 | Network | The Wi-Fi network at the top of the saved list. Ethernet always works too, so never ask about it |
@@ -180,6 +180,8 @@ end, with your best guess. These are the cases:
 
 - No USB drive is plugged in: ask them to plug in one of 8 GB or more. When it is there,
   name it and get a yes. With more than one, ask which.
+- The only drive is larger than 256 GB, or has personal files on it: name what is on it,
+  and ask if you may erase this one or if they have another.
 - Nothing is on Wi-Fi here, and nothing is saved: say that the PC needs a cable. A network
   with no password, a user name or a sign-in page (work, school, hotel) needs one too.
 - Neither Claude Code nor Codex is signed in here: ask which one they want on the PC.
@@ -256,7 +258,8 @@ before and after. Put its model and size in the plan. Add one of these only when
   `system_profiler SPUSBHostDataType SPUSBDataType`. On Linux, `lsusb -t`. At USB 2
   speed (480 Mb/s) the write takes more than 10 minutes. Suggest a faster port or drive.
 
-Just before you write, check that the same drive is still there. Disk names such as `disk4` and `sdb` can then belong to another drive.
+Just before you write, check that the drive has the same model and size. A name such as
+`disk4` or `sdb` can belong to another drive after somebody plugs something in.
 
 ## 8. Build and write the drive
 
@@ -373,7 +376,9 @@ box with the separate `t3` volume, before pairing or starting work.
 ## 11. Finish over SSH
 
 Do all of this without asking. The plan covers it. Run from `~/t3os`. Start with
-Tailscale, because a proxy can be reachable only there. Run the rest in parallel.
+Tailscale, because a proxy can be reachable only there. Then the agent screens, and wait for
+the end: `desktop.sh` writes the settings of Claude Code and Codex too, and can restart the
+box's services. Run the rest in parallel.
 
 - **Tailscale,** when no auth key was on the drive. Run this in the background. It prints a
   link and waits:

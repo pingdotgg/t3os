@@ -53,7 +53,8 @@ If ~/t3os already exists, use that folder.
 ```
 
 The agent looks at how your computer is set up and shows you one short plan. Say "go", and
-it makes the stick, tells you what to press on the PC, and connects everything. Plan 30 to 60 minutes. Most of that is waiting.
+it makes the stick, tells you what to press on the PC, and connects everything. Plan 30 to
+60 minutes. Most of that is waiting.
 
 The agent needs permission to run commands on your computer. The plan names
 each drive that it erases and each account that it uses. You can read
