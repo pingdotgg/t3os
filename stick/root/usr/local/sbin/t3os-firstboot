@@ -26,31 +26,59 @@ last_line() { tail -n 1 "$state/$1.log" 2>/dev/null | cut -c1-160; }
 # Not in the subshell of a step: its text would be the last line of the step's log.
 trap '((BASH_SUBSHELL)) || status "$current failed, retrying in 20 s: $(last_line "$current")"' ERR
 
+# Runs a step, with its log and its stamp.
+run() {
+  "$1" 2>&1 | tee "$state/$1.log"
+  sync # a power cut must not keep the stamp and lose the work
+  touch "$state/$1.done"
+}
+
 step() {
   current=$1
   if [[ ! -e $state/$1.done ]]; then
     status "$2"
-    "$1" 2>&1 | tee "$state/$1.log"
-    sync # a power cut must not keep the stamp and lose the work
-    touch "$state/$1.done"
+    run "$1"
   fi
   finished+=("${2% (*)}")
 }
 
-# For a step that later steps do not need. One blocked website must not stop the
-# rest, so a failure counts only at the end.
+# For steps that later steps do not need. They run at the same time, because they mostly
+# wait for downloads. One blocked website must not stop the rest, so a failure counts only
+# at the end. The login screen names the steps that still run.
 failed=()
-try_step() {
-  step "$@" & # `if step` would turn off `set -e` in the step
-  if wait $!; then finished+=("${2% (*)}"); else failed+=("$1"); fi
+try_steps() { # STEP "installing WHAT" [STEP "installing WHAT"]...
+  local names=() running=() list pid
+  while (($#)); do
+    if [[ -e $state/$1.done ]]; then
+      finished+=("$2")
+    else
+      run "$1" & # `if run` would turn off `set -e` in the step
+      names[$!]=$1 running[$!]=$2
+    fi
+    shift 2
+  done
+  while ((${#running[@]})); do
+    printf -v list ', %s' "${running[@]#installing }"
+    status "installing ${list:2}"
+    if wait -n -p pid "${!running[@]}"; then
+      finished+=("${running[$pid]}")
+    else
+      failed+=("${names[$pid]}")
+    fi
+    unset "running[$pid]"
+  done
 }
 
 # Use the same tools during setup and in plain SSH commands.
 tool_path='export PATH="$HOME/.local/bin:$HOME/.local/share/vite-plus/bin:$HOME/.local/share/pnpm/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.vite-plus/bin:$PATH"'
 
-# pipefail makes a failed download in `curl | sh` fail the step.
+# pipefail makes a failed download in `curl | sh` fail the step. Not `runuser -l`: it moves
+# the installer from this service into a login session. When this script ends while other
+# steps run, systemd stops only what is in the service.
 as_user() {
-  runuser -l "$user" -c "set -o pipefail; export XDG_RUNTIME_DIR=/run/user/$(id -u "$user"); $tool_path; $1"
+  env -i -C "/home/$user" HOME="/home/$user" USER="$user" LOGNAME="$user" SHELL=/bin/bash \
+    PATH="$PATH" XDG_RUNTIME_DIR="/run/user/$(id -u "$user")" \
+    runuser -u "$user" -- bash -lc "set -o pipefail; $tool_path; $1"
 }
 
 # T3OS_HOSTNAME, else <prefix>-<last 4 hex of the MAC>, from the first built-in
@@ -179,6 +207,11 @@ t3code() {
   as_user 't3 up --lan --yes'
 }
 
+# Two steps install packages, and Playwright runs plain `apt-get update` and `apt-get
+# install`: they fail when another apt-get holds the lock, and swap the package lists
+# under it. So these two take turns.
+one_apt() { (flock 9 && "$@") 9>/run/t3os-firstboot/apt.lock; }
+
 # Give each download one retry. Leave SSH and the desktop usable if it fails.
 try_tool_install() {
   as_user "$1" && return 0
@@ -192,11 +225,11 @@ tools() {
   try_tool_install 'command -v vp >/dev/null || curl -fsSL https://vite.plus | bash' 'Vite+'
   try_tool_install 'command -v uv >/dev/null || curl -fsSL https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh' 'uv'
   try_tool_install 'bash /usr/local/share/t3os/install-linux-user.sh' 'user tools'
-  try_tool_install 'npx -y playwright@latest install-deps chromium' 'Playwright dependencies'
+  one_apt try_tool_install 'npx -y playwright@latest install-deps chromium' 'Playwright dependencies'
 }
 
 # The agent screen: Xvnc on :99, Chrome, and the desktop MCP server.
-desktop() { /usr/local/sbin/t3os-desktop-setup; }
+desktop() { one_apt /usr/local/sbin/t3os-desktop-setup; }
 
 # A power cut during a package install leaves dpkg half done, and then every
 # apt-get install fails. Repair that at every start.
@@ -249,16 +282,17 @@ step name "setting the hostname"
 current=online
 online
 step record "recording the version"
-try_step tailscale_join "installing Tailscale"
+try_steps tailscale_join "installing Tailscale"
 # A power cut between two parts of systemd breaks the system for good.
 step packages "installing packages (5 to 20 minutes, do not turn the PC off)"
 current=prepare_user
 prepare_user
-try_step claude "installing Claude Code"
-try_step codex "installing Codex"
-try_step t3code "installing T3 Code"
-try_step tools "installing dev tools (slow)"
-try_step desktop "installing the agent screen"
+try_steps \
+  claude "installing Claude Code" \
+  codex "installing Codex" \
+  t3code "installing T3 Code" \
+  tools "installing dev tools" \
+  desktop "installing the agent screen"
 # Try the failed steps again for 10 minutes. Then finish without them. Not a number of
 # tries: a firewall that drops packets makes each try minutes long.
 [[ -e $state/retry ]] || touch "$state/retry"

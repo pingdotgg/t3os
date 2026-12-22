@@ -12,6 +12,8 @@ RuntimeDirectory=t3os-firstboot
 ExecStart=/usr/local/sbin/t3os-firstboot
 Restart=on-failure
 RestartSec=20
+# Without enough memory, only the step that needs it fails.
+OOMPolicy=continue
 
 [Install]
 WantedBy=multi-user.target

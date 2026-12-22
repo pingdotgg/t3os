@@ -214,7 +214,7 @@ The main files in `root/`:
 
 | File | Does |
 |---|---|
-| `usr/local/sbin/t3os-firstboot` | All steps of the first start. Each step leaves a stamp in `/var/lib/t3os`, so a retry skips finished steps. A blocked website does not stop the other steps |
+| `usr/local/sbin/t3os-firstboot` | All steps of the first start. Each step leaves a stamp in `/var/lib/t3os`, so a retry skips finished steps. The steps after the packages run at the same time. A blocked website does not stop the other steps |
 | `usr/local/lib/t3os/storage.sh` | Swap, T3 Code data and `/home` |
 | `usr/local/lib/t3os/clock.py` | Corrects a wrong clock |
 | `usr/local/lib/t3os/release` | Prints the version, such as `Alpha Release 0.0.1 (a9ff2c4)`, from the history |
