@@ -10,6 +10,7 @@ PAGE = (ROOT / "site/public/index.html").read_text()
 
 
 def words(text):
+    text = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", text).replace("\\-", "-")  # Markdown
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", text)).split())
 
 

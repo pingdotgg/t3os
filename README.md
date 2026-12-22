@@ -31,6 +31,8 @@ No more SSHing in just to type a sudo password. No more clicking 100 permission 
 so that your agent can open a browser. It all kind of just works as long as your agent is
 the one doing it.
 
+\- [theo](https://x.com/theo)
+
 # "The Slop Line"
 
 Everything below this was written by my LLMs, not me.
