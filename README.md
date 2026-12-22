@@ -52,11 +52,11 @@ mkdir ~/t3os && curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/dow
 If ~/t3os already exists, use that folder.
 ```
 
-The agent asks a few questions and makes the stick. Then it tells you what to press
-on the PC, and connects everything. Plan 30 to 60 minutes. Most of that is waiting.
+The agent looks at how your computer is set up and shows you one short plan. Say "go", and
+it makes the stick, tells you what to press on the PC, and connects everything. Plan 30 to 60 minutes. Most of that is waiting.
 
-The agent needs permission to run commands on your computer. It asks you before it
-erases a drive or changes one of your accounts. You can read
+The agent needs permission to run commands on your computer. The plan names
+each drive that it erases and each account that it uses. You can read
 [the playbook](setup/PLAYBOOK.md) first.
 
 No agent? [Set it up by hand](docs/setup-by-hand.md).
