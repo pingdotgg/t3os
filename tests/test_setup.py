@@ -164,6 +164,21 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(names("x" * 33), [])
 
 
+class SecretTests(unittest.TestCase):
+    def test_a_mistyped_account_email_is_not_saved(self):
+        # Whoever owns the address can control the PC.
+        good = "sam@example.com"
+        for typed, saved in ((f"{good}\n{good}\n", good), (f"{good}\nsma@example.com\n", None),
+                             ("sam\nsam\n", None), ("\n\n", None)):
+            with self.subTest(typed=typed), tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(["bash", str(STICK / "secret.sh"), "t3-email"], input=typed, text=True,
+                                        capture_output=True, env={"PATH": "/usr/bin:/bin", "HOME": tmp})
+                file = Path(tmp, ".config/t3os/secrets/t3-email")
+                self.assertEqual(file.read_text() if file.exists() else None, saved)
+                self.assertEqual(result.returncode == 0, saved is not None)
+                self.assertNotIn("example.com", result.stdout + result.stderr)
+
+
 class DesktopTests(unittest.TestCase):
     def test_failed_screen_probe_never_permits_restart(self):
         # Stop at the first file transfer. Only run the remote idle check.

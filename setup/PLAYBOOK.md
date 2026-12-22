@@ -248,8 +248,10 @@ your app control Terminal.
 
 Then wait for the file to exist and be non-empty.
 
-**With T3 Connect,** ask for the email of their T3 account now, the same private way. It is
-not a password, but many people share their screen. Keep it out of chat, commands and logs.
+**With T3 Connect,** ask for the email of their T3 account now, the same private way:
+`secret.sh t3-email`, which asks twice. With the secret tool, also ask twice and compare,
+because a typing mistake sends the request to somebody else. It is not a password, but many
+people share their screen. Keep it out of chat, commands and the setup log.
 
 Try the macOS keychain first. The plan covers it. Run this exact command, so the
 password goes only to the file. macOS asks the user to allow it. If that fails, use
