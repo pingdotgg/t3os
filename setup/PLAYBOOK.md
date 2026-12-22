@@ -16,8 +16,8 @@ These come from real setup sessions. Each one fixed a failure that happened.
 
 - **Decide. Do not ask.** The setup machine has nearly every answer: how its owner
   signs in, which network and tools they use. Read it (section 3), set the box up the
-  same way, and show one short plan (section 4). The user names the PC and says "go", or changes
-  a line. Never send a list of questions, a menu of options or a form.
+  same way, and show one short plan (section 4). The user names the PC and says "go", or
+  changes a line. Never send a list of questions, a menu of options or a form.
 - **Secrets never go in chat or in command text.** Wi-Fi passwords, Tailscale
   keys, and tokens go in files under `~/.config/t3os/secrets/` (mode 600). Pass
   file paths (`WIFI_PASS_FILE`, `TS_AUTHKEY_FILE`), not values. To get a secret
@@ -161,7 +161,7 @@ old Tailscale key. That key may be used up.
 Then send this message, with real values, and nothing before or after it. Leave out each
 line that does not apply:
 
-> **Here is the plan. Tell me the name for this PC, and anything to change.**
+> **Here is the plan. Give this PC a name and say "go", or tell me what to change.**
 >
 > - **USB drive:** I erase the 61.9 GB Lexar and write the installer to it.
 > - **PC:** its disk gets erased. You log in as `octocat`.
@@ -178,7 +178,8 @@ line that does not apply:
 > **What should this PC be called?** If you say "go", it is `minisforum-1`.
 
 **The name is the only thing that you always ask,** because this computer does not know it.
-If they answer without a name, use your suggestion, and repeat it in your next message.
+If they say "go" without a name, use your suggestion, and repeat it in your next message. If
+they send only a name, that is not a yes to erase anything. Ask for the "go".
 
 **Add another question only when the work cannot go on without the answer.** One line, at the
 end, with your best guess. These are the cases:
