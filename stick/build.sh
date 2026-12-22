@@ -158,7 +158,7 @@ chmod 700 "$cache"
 rm -rf "$stage"
 mkdir -p "$stage/t3os/root/usr/local/share/t3os"
 cp -R "$here/root/." "$stage/t3os/root/"
-cp "$here/early.sh" "$here/late.sh" "$stage/t3os/"
+cp "$here/early.sh" "$here/late.sh" "$here/screen.sh" "$stage/t3os/"
 # First boot runs this for the dev tools.
 cp "$here/install-linux-user.sh" "$stage/t3os/root/usr/local/share/t3os/"
 # For the `t3os` command: the doctor, and the guide for a PC that is offline.

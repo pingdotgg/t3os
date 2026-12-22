@@ -204,6 +204,7 @@ tests need no VM: `python3 -m unittest discover tests`.
 | `grub.cfg` | stick | The boot menu |
 | `autoinstall.yaml` | installer | Answers for Ubuntu's installer. `build.sh` fills in the user and time zone |
 | `early.sh` | installer, start | Picks the disk. Stops when an internal disk is not empty |
+| `screen.sh` | installer | Draws the installer's screen: the steps, and one clear message with a code when it stops or breaks |
 | `late.sh` | installer, end | Copies `root/`, the settings, the SSH keys and the kernel. Sets up `sudo` and the network |
 | `install-linux-user.sh` | first boot | Dev tools in the home folder |
 | `root/` | the PC | All files that t3os adds to Ubuntu |

@@ -91,10 +91,23 @@ class DesktopTests(unittest.TestCase):
                 .replace("/usr/local/lib/t3os/release", "echo 'Alpha Release 0.0.1 (abcdef0)'")
             subprocess.run(["bash", "-c", script, "console", "ready: ssh a@b", "installing x"], check=True)
             issue = Path(tmp, "issue").read_text()
+            bars = {}
+            for status in ("installing x", "waiting for internet (Wi-Fi or Ethernet)", r"codex failed, retrying in 20 s: a\nb",
+                           "waiting for internet: no network card found.", "dev tools incomplete (see x): ssh a@b"):
+                subprocess.run(["bash", "-c", script, "console", status, "one", "two"], check=True)
+                shown = Path(tmp, "issue").read_text()
+                bars[status] = re.search(r"\x1b\[\d+;(\d+)m  (\S.*?) +\x1b", shown).groups()
+                self.assertIn("  t3os: " + status.replace("\\", "\\\\") + "\n", shown)  # agetty reads \n
         self.assertEqual(re.findall(r"^t3os .*$", issue, re.M), ["t3os Alpha Release 0.0.1 (abcdef0)"])
         self.assertEqual(re.findall(r"^  t3os: .*$", issue, re.M), ["  t3os: ready: ssh a@b"])
         self.assertIn("Ubuntu 26.04 \\n (\\l)\n", issue)
         self.assertIn("■ installing x", issue)
+        self.assertRegex(issue, r"\x1b\[30;42m  READY ")  # green
+        self.assertEqual(list(bars.values()), [
+            ("45", "SETTING UP: STEP 3 OF 10"), ("43", "NO INTERNET YET"), ("43", "A STEP FAILED. IT TRIES AGAIN BY ITSELF"),
+            ("43", "NO NETWORK CARD FOUND"), ("43", "READY, BUT SOMETHING IS MISSING")])
+        firstboot = (ROOT / "usr/local/sbin/t3os-firstboot").read_text()
+        self.assertEqual(len(re.findall(r"^(?:try_)?step \w+ \"", firstboot, re.M)), 10)  # `steps` in the script
         # The console font of the box has these two and no half blocks.
         self.assertEqual({c for c in issue if ord(c) > 126}, {"█", "■"})
 

@@ -46,4 +46,7 @@ early-commands:
   - sh /cdrom/t3os/early.sh
 late-commands:
   - sh /cdrom/t3os/late.sh
+# Says in plain words what broke. screen.sh draws all screens of the install.
+error-commands:
+  - sh /cdrom/t3os/screen.sh failed
 shutdown: reboot

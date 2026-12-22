@@ -1,6 +1,7 @@
 """Exercise installer disk checks and allocation with simulated devices."""
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,7 +11,8 @@ from pathlib import Path
 
 STICK = Path(__file__).resolve().parents[1] / "stick"
 GUARD = (STICK / "early.sh").read_text().replace("/proc/cmdline", "/dev/stdin") \
-    .replace("/autoinstall.yaml", '"$answers"').replace("/sys/block", "$sys").replace("/sys/dev/block", "$sys/dev/block")
+    .replace("/autoinstall.yaml", '"$answers"').replace("/sys/block", "$sys").replace("/sys/dev/block", "$sys/dev/block") \
+    .replace("sh /cdrom/t3os/screen.sh", ":").replace("/run/t3os/disk", "$sys/disk")
 # $full is the disk with data, and $layout says what is on it.
 PROBES = r"""
 udevadm() { :; }
@@ -84,7 +86,7 @@ class DiskGuardTests(unittest.TestCase):
         for boot in ("", "0:35", "8:1\n252:9"):  # no mount, a copy in memory, two different mounts
             for flag in ("t3os.auto", "t3os.erase"):
                 with self.subTest(boot=boot, flag=flag):
-                    self.assertIn("Cannot tell which drive", self.install(flag=flag, boot=boot, stick=stick))
+                    self.assertIn("BOOT-DRIVE-UNKNOWN: ", self.install(flag=flag, boot=boot, stick=stick))
 
     def test_only_erase_entry_bypasses_the_guard(self):
         commands = [line for line in (STICK / "grub.cfg").read_text().splitlines()
@@ -94,14 +96,16 @@ class DiskGuardTests(unittest.TestCase):
 
     def test_a_stop_says_what_to_do(self):
         message = self.install(NVME, full="nvme0n1")
-        self.assertIn("/dev/nvme0n1 (1T Disk) is not empty. Nothing was erased.", message)
+        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. Nothing was erased.", message)
         self.assertIn("remove the USB drive", message)
-        self.assertIn("To erase it and install", message)
+        self.assertIn("pick ERASE", message)
 
     def test_erase_stops_and_names_the_disks_when_there_is_more_than_one(self):
         for flag in ("t3os.auto", "t3os.erase"):
             message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", flag=flag)
-            self.assertIn("t3os: /dev/nvme0n1 (1T Disk)\nt3os: /dev/sdc (1T Disk)\nt3os: Disconnect", message)
+            self.assertIn({"t3os.auto": "DISKS-NOT-EMPTY: ", "t3os.erase": "SEVERAL-DISKS: "}[flag], message)
+            self.assertIn("/dev/nvme0n1 (1T Disk)\n/dev/sdc (1T Disk)", message)
+            self.assertIn("disconnect each disk that you want to keep", message)
             self.assertNotIn("sdd", message)  # a USB drive is not in the way
         self.assertEqual(self.install(NVME, USB_SSD, full="nvme0n1", flag="t3os.erase"), "nvme0n1")
 
@@ -114,11 +118,58 @@ class DiskGuardTests(unittest.TestCase):
             with self.subTest(pick=pick):
                 self.assertEqual(self.install(*disks), pick)
         for flag in ("t3os.auto", "t3os.erase"):
-            self.assertIn("No internal disk found.", self.install(USB_SSD, card, *tiny, flag=flag))
+            self.assertIn("NO-DISK: ", self.install(USB_SSD, card, *tiny, flag=flag))
             self.assertIn("/dev/sdg (1T Disk) is too small.", self.install(USB_SSD, small, flag=flag))
 
     def test_data_on_a_usb_drive_does_not_stop_the_install(self):
         self.assertEqual(self.install(NVME, USB_SSD, full="sdd"), "nvme0n1")
+
+
+class ScreenTests(unittest.TestCase):
+    """What screen.sh shows. It draws on a file here."""
+
+    def draw(self, *calls, log=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "log").write_text(log)
+            (tmp / "disk").write_text("/dev/nvme0n1 (1T Disk)\n")
+            env = {"PATH": os.environ["PATH"], "TERMINAL": str(tmp / "tty"), "STATE": str(tmp), "LOG": str(tmp / "log")}
+            for call in calls:
+                subprocess.run(["sh", str(STICK / "screen.sh"), *call], env=env, check=True)
+            return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", (tmp / "tty").read_text())
+
+    def test_a_stop_says_what_happened_what_is_safe_and_what_to_do(self):
+        text = self.draw(("step", "1"), ("stop", "NO-DISK", "NO DISK", "It sees no disk.", "Do this.", "Then that.", "If not: stop."))
+        order = ["NO DISK", "It sees no disk.", "Nothing was erased.", "What to do", "1. Do this.", "2. Then that.",
+                 "-  If not: stop.", "photo", "Code NO-DISK."]
+        self.assertEqual(sorted(order, key=text.index), order)
+
+    def test_a_failure_shows_the_error_and_not_the_noise_around_it(self):
+        log = """+ cp /cdrom/pool/a.deb /target
+cp: cannot stat '/cdrom/pool/a.deb': No such file or directory
+curtin.util.ProcessExecutionError: Unexpected error while running command.
+Exit code: 1
+Stderr: ''
+finish: subiquity/Late/run: Command returned non-zero exit status 1.
+  running sh /cdrom/t3os/screen.sh failed
+"""
+        early, ubuntu, t3os = (self.draw(("step", at), ("failed",), log=log) for at in "123")
+        for text, code in ((early, "CHECK-FAILED"), (ubuntu, "UBUNTU-FAILED"), (t3os, "T3OS-FAILED")):
+            self.assertIn(f"Code {code}.", text)
+            self.assertIn("last error was:\n\n  cp: cannot stat '/cdrom/pool/a.deb': No such file", re.sub(r" +\n", "\n", text))
+        self.assertIn("Nothing was erased.", early)
+        for text in (ubuntu, t3os):  # never promise this after the install began
+            self.assertNotIn("Nothing was erased", text)
+            self.assertIn("Treat its old data as gone.", " ".join(text.split()))
+
+    def test_a_failure_keeps_the_screen_of_a_stop(self):
+        self.assertIn("NO DISK", self.draw(("step", "1"), ("stop", "NO-DISK", "NO DISK", "None."), ("failed",)))
+
+    def test_every_line_fits_on_a_screen_of_80_columns(self):
+        long = "word " * 60
+        for calls in ([("step", str(n))] for n in range(1, 5)), ([("step", "1"), ("stop", "A", "T", long, long, "If " + long)],):
+            for call in calls:
+                self.assertLessEqual(max(map(len, self.draw(*call).splitlines())), 80)
 
 
 class StageTests(unittest.TestCase):
