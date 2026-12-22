@@ -10,8 +10,9 @@ watch the screen of each agent.
 It is normal Ubuntu with the settings and tools that agents need. It is not a new
 Linux distribution. [Why agents need that](docs/why.md)
 
-> **Alpha Release 0.0.1.** This installer passes its tests in virtual machines. It has
-> not been on a real PC yet. Read [Status and limits](#status-and-limits) first.
+> **Alpha Release 0.0.1.** We have used t3os every day on four mini PCs since
+> September 2026. It is early, and things will break. Read
+> [Status and limits](#status-and-limits) first.
 
 ## Is it for you?
 
@@ -93,9 +94,9 @@ accounts to clean up.
 
 Checked on 2026-12-20.
 
-**Tested:** the current version in virtual machines, the smallest with 8 GB of RAM and
-a 64 GB disk. Earlier versions on four mini PCs (AMD Ryzen, Intel Core Ultra) and one
-cloud server.
+**Tested:** four mini PCs (AMD Ryzen, Intel Core Ultra) run t3os every day, with versions
+from before this release. The full install of this release passes in virtual machines, the
+smallest with 8 GB of RAM and a 64 GB disk.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
