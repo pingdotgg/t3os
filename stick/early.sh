@@ -17,7 +17,7 @@ describe() { echo "/dev/$1 ($(lsblk -dno SIZE,MODEL "/dev/$1" | awk '{ $1 = $1; 
 udevadm settle -t 30 || true
 # The drive that the installer runs from. /cdrom can be a partition of it, or a device on
 # top of it: with Ventoy it is /dev/mapper/ventoy, which lsblk does not find. So ask sysfs.
-media=$(readlink -f "/sys/dev/block/$(findmnt -no MAJ:MIN /cdrom | tr -d ' ' | sort -u)")
+media=$(readlink -f "/sys/dev/block/$(findmnt -no MAJ:MIN /cdrom | tr -d ' ' | sort -u)") || media=unknown
 while set -- "$media"/slaves/* && [ -e "$1" ]; do media=$(readlink -f "$1"); done
 [ ! -e "$media/partition" ] || media=$(dirname "$media")
 media=$(basename "$media")
