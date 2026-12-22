@@ -1,4 +1,4 @@
-# t3os
+# <img src="docs/header.svg" alt="t3os">
 
 t3os is not for you. It's not for me either. t3os was built for your agents.
 
