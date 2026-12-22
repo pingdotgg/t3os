@@ -54,6 +54,7 @@ class DiskGuardTests(unittest.TestCase):
             (ventoy / "slaves/sda1").symlink_to(sda / "sda1")
             for number, device in (("8:0", sda), ("8:1", sda / "sda1"), ("252:0", ventoy)):
                 Path(tmp, "dev/block", number).symlink_to(device)
+            Path(tmp, "sda").symlink_to(sda)
             result = subprocess.run(
                 ["sh", "-c", PROBES + GUARD], input=f"autoinstall {flag} ---\n", text=True, capture_output=True,
                 env={"disks": "\n".join((stick, *disks)), "full": full, "layout": layout, "boot": boot,
@@ -76,10 +77,14 @@ class DiskGuardTests(unittest.TestCase):
     def test_never_takes_the_drive_that_it_runs_from(self):
         # Not every stick says that it is USB. Here it is also the largest SSD.
         stick = "sda disk 2000000000000 0 sata"
-        for boot in ("8:0", "8:1", "252:0"):  # a whole disk, a partition, and Ventoy
+        for boot in ("8:0", "8:1", "252:0", "8:1\n  8:1"):  # a whole disk, a partition, Ventoy, and mounted twice
             for flag in ("t3os.auto", "t3os.erase"):
                 with self.subTest(boot=boot, flag=flag):
                     self.assertEqual(self.install(NVME, flag=flag, boot=boot, stick=stick), "nvme0n1")
+        for boot in ("", "0:35", "8:1\n252:9"):  # no mount, a copy in memory, two different mounts
+            for flag in ("t3os.auto", "t3os.erase"):
+                with self.subTest(boot=boot, flag=flag):
+                    self.assertIn("Cannot tell which drive", self.install(flag=flag, boot=boot, stick=stick))
 
     def test_only_erase_entry_bypasses_the_guard(self):
         commands = [line for line in (STICK / "grub.cfg").read_text().splitlines()
