@@ -1,9 +1,0 @@
-{
-  // https://t3os.dev is one static page. To publish it: cd site && npx wrangler deploy
-  "name": "t3os-site",
-  "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./public" },
-  "workers_dev": false,
-  "preview_urls": false,
-  "routes": [{ "pattern": "t3os.dev", "custom_domain": true }]
-}
