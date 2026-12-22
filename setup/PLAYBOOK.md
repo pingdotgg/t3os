@@ -134,7 +134,7 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
   `model_provider` or a `[model_providers.*]` table?
 - **T3 Code here.** `t3 --version`, or the name of the app. "nightly" in it means nightly.
   `t3 connect status --json` with `"linked": true` means that they use T3 Connect. It does
-  not show the email of the account, so take their git or GitHub email as a guess.
+  not show the email of the account. Section 6 asks for it in private.
 - **USB drives.** `diskutil list external physical` on macOS,
   `lsblk -dno NAME,TRAN,SIZE,MODEL` on Linux. Section 7 has the details.
 - **Names in use.** `Host` lines in `~/.ssh/config`, and the machines on the tailnet.
@@ -155,7 +155,7 @@ Choose each line yourself:
 | Claude Code, Codex | As on this machine: the same proxy, API key or login. Leave out what is not here |
 | GitHub | If `gh` is signed in: the same login, a new SSH key for the box, the same git name, and signed commits if they are on here |
 | T3 Code | The channel on this machine, or stable |
-| How T3 Code reaches the box | T3 Connect if it is linked here, also when there is a tailnet. The line names the email of the account, so the user can correct it. With no email to guess, ask for it at the end. Without T3 Connect here, a pairing link over Tailscale or the local network |
+| How T3 Code reaches the box | T3 Connect if it is linked here, also when there is a tailnet. Do not guess the email of the account, and do not write it in chat. Without T3 Connect here, a pairing link over Tailscale or the local network |
 | Agent screens | Always on. Do not mention them |
 
 Earlier settings in `~/.config/t3os/build.env` win over a guess, except for the name and an
@@ -173,8 +173,8 @@ line that does not apply:
 > - **SSH:** this Mac and your GitHub keys can log in.
 > - **Claude Code and Codex:** set up like here, with your proxy and your ChatGPT login.
 > - **GitHub:** your login, a new SSH key for the PC, and signed commits as Mona Octocat.
-> - **T3 Code:** nightly, like here. The PC joins your T3 Connect account,
->   `octocat@example.com`. You approve it once in T3 Code.
+> - **T3 Code:** nightly, like here. The PC joins your T3 Connect account.
+>   I ask for its email in private, and you approve the PC once in T3 Code.
 >
 > It takes about an hour, mostly waiting. Agents on the PC can do everything without a
 > password. The USB drive holds your Wi-Fi password, so keep it private.
@@ -239,13 +239,17 @@ Most setups need only the Wi-Fi password. Use a saved one, in
 `~/.config/t3os/secrets/`, when it belongs to the same network. For each secret that is
 missing, use the secret tool, or have the user run
 `~/t3os/stick/secret.sh <name>` in a terminal. It hides the input and writes
-`~/.config/t3os/secrets/<name>`. The names are `wifi`, `tailscale` and `claude`.
+`~/.config/t3os/secrets/<name>`. The names are `wifi`, `tailscale`,
+`claude` and `t3-email`.
 On macOS you can open the terminal. The first time, macOS asks the user to let
 your app control Terminal.
 
     osascript -e 'tell application "Terminal" to do script "~/t3os/stick/secret.sh tailscale"' -e 'tell application "Terminal" to activate'
 
 Then wait for the file to exist and be non-empty.
+
+**With T3 Connect,** ask for the email of their T3 account now, the same private way. It is
+not a password, but many people share their screen. Keep it out of chat, commands and logs.
 
 Try the macOS keychain first. The plan covers it. Run this exact command, so the
 password goes only to the file. macOS asks the user to allow it. If that fails, use
@@ -456,12 +460,14 @@ box's services. Run the rest in parallel.
   network and tailnet that have a pairing code. Use the first way that fits:
   - T3 Connect, when this machine uses it or the user has no Tailscale. There is no link to
     paste, and the box then appears on each device of the account. Do this at the same time
-    as the Tailscale click, so the user does both in one go. Run
-    `ssh <name> 't3 connect --for <their T3 account email> --json'` with the email from the
-    plan, and show the user the code. They approve it in T3 Code, in the account menu under
-    T3 Connect. `ssh <name> t3 connect request status` shows when it is done. Never send it to
-    an email that the user did not see in the plan or give you: whoever owns that account can
-    control the box. A free account links 3 machines.
+    as the Tailscale click, so the user does both in one go:
+
+        ssh <name> 't3 connect --for "$(cat)" --json' <~/.config/t3os/secrets/t3-email
+
+    Show the user only the code. They approve it in T3 Code, in the account menu under
+    T3 Connect. `ssh <name> t3 connect request status` shows when it is done. Use only an
+    email that the user gave you, never a guess: whoever owns that account can control the
+    box. A free account links 3 machines.
   - Tailscale: `ssh <name> 't3 pair --tailscale --ttl 1h --label <this machine>'`.
     It needs MagicDNS and HTTPS certificates. If it says that Serve is not
     enabled, the user turns them on at https://login.tailscale.com/admin/dns.
