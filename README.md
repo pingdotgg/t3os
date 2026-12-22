@@ -21,9 +21,9 @@ running agents, t3os is designed to be the best possible solution for those agen
 assuming you never plan on using the computer for other things.
 
 I (Theo) personally already run this operating system on half a dozen machines, and it has
-reduced the error rates that my agents see in my day-to-day work by over 80%. Generally
-speaking, if the agent wants it, it's already there, and if it isn't, it will be able to
-install it as it needs.
+reduced the machine-caused errors that my agents see in my day-to-day work by about 70%
+compared to my Macs. Generally speaking, if the agent wants it, it's already there, and if
+it isn't, it will be able to install it as it needs.
 
 No more SSHing in just to type a sudo password. No more clicking 100 permission error flows
 so that your agent can open a browser. It all kind of just works as long as your agent is
