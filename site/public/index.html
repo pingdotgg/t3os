@@ -14,79 +14,67 @@
 <meta property="og:description" content="It was built for your agents.">
 <meta property="og:image" content="https://t3os.dev/card.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" href="/fonts/special-gothic-expanded.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face { font-family: "Special Gothic Expanded"; src: url(/fonts/special-gothic-expanded.woff2) format("woff2"); }
+@font-face { font-family: "Newsreader"; font-weight: 200 400; src: url(/fonts/newsreader.woff2) format("woff2"); }
 @font-face { font-family: "Special Gothic"; font-weight: 400 700; src: url(/fonts/special-gothic.woff2) format("woff2"); }
 @font-face { font-family: "Plex Mono"; src: url(/fonts/plex-mono.woff2) format("woff2"); }
 
-/* Plum is the bar on the PC's own screen while it installs. The dots are on the agents' desktop. */
-:root {
-  --black: #000; --white: #fff; --plum: #762671; --pink: #ff9dfb; --mist: #a9a3b3;
-  --dots: radial-gradient(circle, #a2359b 1.2px, transparent 1.6px) 50% 0 / 14px 14px;
-  --edge: clamp(1.25rem, 4vw, 4rem);
-  /* The headline is 10.7em wide, so it fills the page. "not" starts at 4.11em, and so does the letter. */
-  --head: calc((100vw - 2 * var(--edge)) / 10.7);
-  --in: calc(var(--edge) + 4.11 * var(--head));
-}
+:root { --white: #fff; --dim: #77717f; --plum: #762671; --pink: #ff9dfb; }
 * { box-sizing: border-box; margin: 0; }
-html { background: var(--black); -webkit-text-size-adjust: 100%; }
-body { font: 400 clamp(1.125rem, 0.95rem + 0.55vw, 1.375rem)/1.55 "Special Gothic", system-ui, sans-serif; color: var(--white); }
-::selection { background: var(--pink); color: var(--black); }
-a { color: var(--white); text-decoration-color: var(--pink); text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
-a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 3px solid var(--pink); outline-offset: 4px; }
+html { background: #000; color: var(--white); -webkit-text-size-adjust: 100%; }
+body { padding: 32vh clamp(1.4rem, 8vw, 8rem) 14vh; font: 300 clamp(1.5rem, 1.05rem + 1.75vw, 2.6rem)/1.34 Newsreader, Georgia, serif; font-optical-sizing: auto; letter-spacing: -0.008em; }
+::selection { background: var(--pink); color: #000; }
+a { color: inherit; text-decoration-color: var(--pink); text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+:focus-visible { outline: 2px solid var(--pink); outline-offset: 4px; }
 
-/* The dots fade out before the letter begins, and come back under the prompt. */
-main, .start { position: relative; isolation: isolate; }
-main::before, .start::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--dots); }
-main::before { bottom: auto; height: calc(clamp(2rem, 7vw, 6.5rem) + 1.9 * var(--head)); mask-image: linear-gradient(#000, transparent); }
-.start::before { mask-image: linear-gradient(transparent 35%, #000); }
-main { padding: clamp(2rem, 7vw, 6.5rem) var(--edge) clamp(4rem, 9vw, 8rem); }
-h1 span { display: inline; }
-h1 { font: 400 var(--head)/1 "Special Gothic Expanded", "Arial Black", sans-serif; letter-spacing: -0.02em; white-space: nowrap; }
-.letter, .start > * { margin-left: calc(var(--in) - var(--edge)); max-width: 38rem; }
-.letter { margin-top: clamp(2.5rem, 6vw, 5.5rem); text-wrap: pretty; }
-.letter p + p { margin-top: 1.3em; }
-.letter p:first-child { font-size: 1.5em; line-height: 1.3; font-weight: 600; }
-span { display: block; }
+main, .start { max-width: 61rem; margin: 0 auto; }
+h1 { margin-bottom: 0.75em; font-size: 1.75em; font-weight: 200; line-height: 1.08; letter-spacing: -0.025em; }
+main p + p { margin-top: 0.95em; }
 
-.start { padding: 0 var(--edge) clamp(3.5rem, 8vw, 7rem); }
-.prompt { position: relative; margin-top: 1.5rem; max-width: 46rem; border: 1px solid var(--plum); background: var(--black); }
-pre { font: 0.8em/1.65 "Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; padding: 1.4rem 1.5rem 1.6rem; }
-button { display: block; width: 100%; padding: 0.85rem 1.5rem; border: 0; background: var(--plum); color: var(--white); font: 600 1rem/1.3 "Special Gothic", system-ui, sans-serif; text-align: left; cursor: pointer; }
-button:hover { background: var(--pink); color: var(--black); }
-p.after { width: fit-content; padding: 1.5rem 0.5rem 0.5rem 0; background: var(--black); color: var(--mist); font-size: 0.85em; }
+/* The part that you read is lit. Without JavaScript, everything is. */
+main > *, .start { transition: color 0.5s; }
+.js main > *, .js .start { color: var(--dim); }
+.js .lit { color: var(--white); }
 
-@media (max-width: 46rem) {
-  h1 span { display: block; }
-  /* Two lines: "not for you." is 6.55em wide. */
-  :root { --head: calc((100vw - 2 * var(--edge)) / 6.6); --in: var(--edge); }
-}
+.start { margin-top: 26vh; font: 400 1.0625rem/1.65 "Special Gothic", system-ui, sans-serif; letter-spacing: 0; }
+.start > * { max-width: 38rem; }
+strong { font-weight: 600; }
+.open, button { display: inline-block; padding: 0.75rem 1.3rem; border: 1px solid var(--plum); border-radius: 99px; font: inherit; color: var(--white); text-decoration: none; cursor: pointer; }
+.open { margin: 1.5rem 0 1.1rem; background: var(--plum); }
+button { background: none; }
+.open:hover, button:hover { border-color: var(--pink); background: var(--pink); color: #000; }
+summary { width: fit-content; list-style: none; cursor: pointer; text-decoration: underline 1px var(--pink); text-underline-offset: 0.25em; }
+summary::-webkit-details-marker { display: none; }
+details p { margin-top: 1.4rem; }
+pre { margin: 1.1rem 0 1.3rem; font: 0.84rem/1.75 "Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; opacity: 0.8; }
+.alpha { margin-top: 2.6rem; font-size: 0.95rem; opacity: 0.7; }
+@media (prefers-reduced-motion: reduce) { main > *, .start { transition: none; } }
 </style>
 </head>
 <body>
 <main>
-<h1>t3os is <span>not for you.</span></h1>
-<div class="letter">
-<p><span>It's not for me either.</span> t3os was built for your agents.</p>
+<h1>t3os is not for you.</h1>
+<p>It's not for me either. t3os was built for your agents.</p>
 <p>If you only have one computer, you should not use t3os. If you plan to actually open and look at the computer that you install this operating system on, you should not use t3os. If you want something well maintained externally and reliable, you should not use t3os.</p>
 <p>If you find yourself frustrated that your agents don't have what they need, that they waste tokens calling syntaxes that your Mac doesn't support, that they hit permissions errors on everything you want to do, that they're unable to take a screenshot to show you what work they're doing, that multiple threads often step on each other and cause problems when you work in parallel, that your resources aren't being utilized properly because of random permission systems that are wasting half of your CPU, that you know your machine could do more for your agents and it isn't. If any of that is true, you should give t3os a shot.</p>
 <p>To put it simply, t3os is a headless operating system for you. Every image is created based on your needs and expectations, and once flashed on a machine, that box is effectively now subordinated into your fleet. If you have an old computer sitting around that could be running agents, t3os is designed to be the best possible solution for those agents to run, assuming you never plan on using the computer for other things.</p>
-<p>I (Theo) personally already run this operating system on half a dozen machines, and it has reduced the machine-caused errors that my agents see in my day-to-day work by about 70% compared to my Macs. Generally speaking, if the agent wants it, it's already there, and if it isn't, it will be able to install it as it needs.</p>
+<p>I personally already run this operating system on half a dozen machines, and it has reduced the machine-caused errors that my agents see in my day-to-day work by about 70% compared to my Macs. Generally speaking, if the agent wants it, it's already there, and if it isn't, it will be able to install it as it needs.</p>
 <p>No more SSHing in just to type a sudo password. No more clicking 100 permission error flows so that your agent can open a browser. It all kind of just works as long as your agent is the one doing it.</p>
 <p>- <a href="https://x.com/theo">theo</a></p>
-</div>
 </main>
 <section class="start" aria-label="Start">
-<p><strong>This erases the PC.</strong> Open a coding agent on your own computer: T3 Code, Claude Code or Codex. Paste this:</p>
-<div class="prompt">
+<p><strong>This erases the PC.</strong> Your agent sets it up from your own computer.</p>
+<a class="open" href="https://app.t3.codes/new?prompt=Set%20up%20t3os%20for%20me.%20Run%20this%20command%2C%20then%20follow%20~%2Ft3os%2Fsetup%2FPLAYBOOK.md%3A%0Amkdir%20~%2Ft3os%20%26%26%20curl%20-fsSL%20https%3A%2F%2Fgithub.com%2Fpingdotgg%2Ft3os%2Freleases%2Flatest%2Fdownload%2Ft3os.tar.gz%20%7C%20tar%20xz%20-C%20~%0AIf%20~%2Ft3os%20already%20exists%2C%20use%20that%20folder.">Open in T3 Code</a>
+<details>
+<summary>or copy prompt</summary>
+<p>Open a coding agent on your own computer: T3 Code, Claude Code or Codex. Paste this:</p>
 <pre id="prompt">Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
 mkdir ~/t3os &amp;&amp; curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz | tar xz -C ~
 If ~/t3os already exists, use that folder.</pre>
-<button type="button">Copy the prompt</button>
-</div>
-<p class="after">This is an alpha. It is early, and things will break. Read <a href="https://github.com/pingdotgg/t3os#what-it-does-to-the-pc">what it does to the PC and what you need</a> on GitHub first.</p>
+<button type="button">Copy prompt</button>
+</details>
+<p class="alpha">This is an alpha. It is early, and things will break. Read <a href="https://github.com/pingdotgg/t3os#what-it-does-to-the-pc">what it does to the PC and what you need</a> on GitHub first.</p>
 </section>
 <script>
 const button = document.querySelector("button")
@@ -99,8 +87,26 @@ button.onclick = async () => {
     getSelection().selectAllChildren(pre)
     button.textContent = "Selected. Copy it with your keyboard"
   }
-  setTimeout(() => (button.textContent = "Copy the prompt"), 4000)
+  setTimeout(() => (button.textContent = "Copy prompt"), 4000)
 }
+
+const start = document.querySelector(".start")
+const parts = [...document.querySelector("main").children, start]
+function light() {
+  const middle = innerHeight * 0.46
+  const distance = part => {
+    const { top, bottom } = part.getBoundingClientRect()
+    return Math.max(top - middle, middle - bottom, 0)
+  }
+  const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4
+  const read = atEnd ? start : parts.reduce((a, b) => (distance(b) < distance(a) ? b : a))
+  // At the top, the headline is lit too.
+  for (const part of parts) part.classList.toggle("lit", part === read || (part === parts[0] && scrollY < 40))
+}
+document.documentElement.classList.add("js")
+addEventListener("scroll", light, { passive: true })
+addEventListener("resize", light)
+light()
 </script>
 </body>
 </html>
