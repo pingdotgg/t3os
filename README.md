@@ -1,51 +1,38 @@
 # t3os
 
-t3os turns a spare PC into a computer for your coding agents.
+t3os is not for you. It's not for me either. t3os was built for your agents.
 
-You make a USB stick and start the PC from it. The PC installs Ubuntu 26.04 Server
-with Claude Code, Codex and [T3 Code](https://t3.codes). After that it needs no
-monitor and no keyboard. You give it work from T3 Code or over SSH, and you can
-watch the screen of each agent.
+If you only have one computer, you should not use t3os. If you plan to actually open and
+look at the computer that you install this operating system on, you should not use t3os. If
+you want something well maintained externally and reliable, you should not use t3os.
 
-It is normal Ubuntu with the settings and tools that agents need. It is not a new
-Linux distribution. [Why agents need that](docs/why.md)
+If you find yourself frustrated that your agents don't have what they need, that they waste
+tokens calling syntaxes that your Mac doesn't support, that they hit permissions errors on
+everything you want to do, that they're unable to take a screenshot to show you what work
+they're doing, that multiple threads often step on each other and cause problems when you
+work in parallel, that your resources aren't being utilized properly because of random
+permission systems that are wasting half of your CPU, that you know your machine could do
+more for your agents and it isn't. If any of that is true, you should give t3os a shot.
 
-> **Alpha Release 0.0.1.** We have run our own agents on t3os since September
-> 2026, on four mini PCs so far. It is early, and things will break. Read
-> [Status and limits](#status-and-limits) first.
+To put it simply, t3os is a headless operating system for you. Every image is created based
+on your needs and expectations, and once flashed on a machine, that box is effectively now
+subordinated into your fleet. If you have an old computer sitting around that could be
+running agents, t3os is designed to be the best possible solution for those agents to run,
+assuming you never plan on using the computer for other things.
 
-## Is it for you?
+I (Theo) personally already run this operating system on half a dozen machines, and it has
+reduced the error rates that my agents see in my day-to-day work by over 80%. Generally
+speaking, if the agent wants it, it's already there, and if it isn't, it will be able to
+install it as it needs.
 
-**Yes,** if you use Claude Code or Codex, and you have a PC that you can erase.
-**No,** if the PC has files you need, or if you want a desktop to sit at. A rented server
-(VPS) is not supported yet.
-
-What it does to the PC:
-
-- **It erases the disk.** t3os cannot bring back your old system or files.
-- **It gives agents full control.** They can install programs and change every
-  setting. `sudo` needs no password.
-- **It stays awake,** and it restarts by itself after a crash.
-- **It lets you in over SSH, with your key only.** A firewall refuses other new
-  connections from the internet. Your own network can open what an agent starts. The
-  disk is not encrypted. Read [Security](docs/security.md).
-
-## What you need
-
-- A spare PC with a 64-bit Intel or AMD processor, 8 GB of RAM and 128 GB of disk.
-  256 GB or more is better.
-- A USB drive of 8 GB or more. It gets erased too.
-- A Mac or Linux computer with about 8 GB free, to make the stick. Windows may work
-  through WSL2, but nobody has tried it on a real PC.
-- An Ethernet cable for the first start, if you can. Wi-Fi also works.
-- A Claude or ChatGPT account, or an API key
-- Optional: [Tailscale](https://tailscale.com), to reach the PC from anywhere
-
-No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a-virtual-machine).
+No more SSHing in just to type a sudo password. No more clicking 100 permission error flows
+so that your agent can open a browser. It all kind of just works as long as your agent is
+the one doing it.
 
 ## Start
 
-Open a coding agent on your own computer: T3 Code, Claude Code or Codex. Paste this:
+**This erases the PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
+Codex. Paste this:
 
 ```text
 Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
@@ -63,40 +50,46 @@ each drive that it erases and each account that it uses. You can read
 
 No agent? [Set it up by hand](docs/setup-by-hand.md).
 
-## Every day
+After that, [daily use](docs/daily-use.md) says how to give it work, watch an agent, update
+the PC and [remove t3os](docs/daily-use.md#remove-t3os). [Why agents need this](docs/why.md)
+has the longer story.
 
-- **With T3 Code:** choose the PC when you start a thread.
-- **Without T3 Code:** run `ssh t3os`, then `claude` or `codex`.
-- **To watch an agent:** open its screen with a VNC viewer.
+## What it does to the PC
 
-[Daily use](docs/daily-use.md) has the details, and help for when something breaks.
+- **It erases the disk.** t3os cannot bring back your old system or files. Never use the
+  USB stick to update. It erases the PC again.
+- **It gives agents full control.** They can install programs and change every
+  setting. `sudo` needs no password.
+- **It stays awake,** and it restarts by itself after a crash.
+- **It lets you in over SSH, with your key only.** A firewall refuses other new
+  connections from the internet. Your own network can open what an agent starts. The
+  disk is not encrypted. Read [Security](docs/security.md).
 
-## Update
+It installs normal Ubuntu 26.04 Server with Claude Code, Codex, [T3 Code](https://t3.codes)
+and the settings that agents need. It is not a new Linux distribution.
 
-| What | How |
-|---|---|
-| Claude Code, Codex | By themselves, each hour |
-| Ubuntu security fixes, Chrome, GitHub CLI, Tailscale | By themselves, each day. A new kernel starts at the next restart. |
-| T3 Code | The **Update** button in T3 Code, or `ssh -t t3os t3 update` |
-| Other Ubuntu fixes | `ssh -t t3os 'sudo apt update && sudo apt full-upgrade'` |
-| t3os itself | An agent does it. Tell one on the PC: `Update t3os. Run "t3os update" and follow it.` |
+## What you need
 
-Never use the USB stick to update. It erases the PC.
+- A spare PC with a 64-bit Intel or AMD processor, 8 GB of RAM and 128 GB of disk.
+  256 GB or more is better.
+- A USB drive of 8 GB or more. It gets erased too.
+- A Mac or Linux computer with about 8 GB free, to make the stick. Windows may work
+  through WSL2, but nobody has tried it on a real PC.
+- An Ethernet cable for the first start, if you can. Wi-Fi also works.
+- A Claude or ChatGPT account, or an API key
+- Optional: [Tailscale](https://tailscale.com), to reach the PC from anywhere
 
-## Undo
-
-The stick erases nothing until you choose ERASE, unless the disk is empty. After the
-install there is no way back to the old system. To remove t3os, install another
-system over it. [Remove t3os](docs/daily-use.md#remove-t3os) lists the keys and
-accounts to clean up.
+No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a-virtual-machine).
 
 ## Status and limits
 
+**This is Alpha Release 0.0.1.** It is early, and things will break.
+
 Checked on 2026-12-20.
 
-**Tested:** four mini PCs (AMD Ryzen, Intel Core Ultra) run t3os, with versions from
-before this release. The full install of this release passes in virtual machines, the
-smallest with 8 GB of RAM and a 64 GB disk.
+**Tested:** four mini PCs (AMD Ryzen, Intel Core Ultra) and two servers run t3os, with
+versions from before this release. The full install of this release passes in virtual
+machines, the smallest with 8 GB of RAM and a 64 GB disk.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
