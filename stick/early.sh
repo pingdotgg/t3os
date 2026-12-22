@@ -15,9 +15,12 @@ stop() { # <what is wrong> [<what to do>]...
 describe() { echo "/dev/$1 ($(lsblk -dno SIZE,MODEL "/dev/$1" | awk '{ $1 = $1; print }'))"; }
 
 udevadm settle -t 30 || true
-src=$(findmnt -no SOURCE /cdrom)
-media=$(lsblk -dno PKNAME "$src")
-[ -n "$media" ] || media=$(basename "$src")
+# The drive that the installer runs from. /cdrom can be a partition of it, or a device on
+# top of it: with Ventoy it is /dev/mapper/ventoy, which lsblk does not find. So ask sysfs.
+media=$(readlink -f "/sys/dev/block/$(findmnt -no MAJ:MIN /cdrom | tr -d ' ')")
+while set -- "$media"/slaves/* && [ -e "$1" ]; do media=$(readlink -f "$1"); done
+[ ! -e "$media/partition" ] || media=$(dirname "$media")
+media=$(basename "$media")
 
 # Internal disks: not the installer, no USB drives and no SD cards. Under 100 MB,
 # it is a floppy drive, an empty card reader or a boot area of eMMC. The best one

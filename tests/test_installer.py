@@ -10,14 +10,13 @@ from pathlib import Path
 
 STICK = Path(__file__).resolve().parents[1] / "stick"
 GUARD = (STICK / "early.sh").read_text().replace("/proc/cmdline", "/dev/stdin") \
-    .replace("/autoinstall.yaml", '"$answers"').replace("/sys/block", "$sys")
+    .replace("/autoinstall.yaml", '"$answers"').replace("/sys/block", "$sys").replace("/sys/dev/block", "$sys/dev/block")
 # $full is the disk with data, and $layout says what is on it.
 PROBES = r"""
 udevadm() { :; }
-findmnt() { echo /dev/sda1; }
+findmnt() { [ "$2 $3" = "MAJ:MIN /cdrom" ] && echo "  $boot"; }
 lsblk() {
     case "$1 $2" in
-        "-dno PKNAME") echo sda ;;
         "-dno SIZE,MODEL") echo "  1T Disk" ;;
         "-dbnro NAME,TYPE,SIZE,ROTA,TRAN") echo "$disks" ;;
         "-nro NAME") echo "${3#/dev/}"; if [ "$3 $layout" = "/dev/$full partitions" ]; then echo "${full}1"; fi ;;
@@ -39,7 +38,7 @@ USB_SSD = "sdd disk 2000000000000 0 usb"
 
 
 class DiskGuardTests(unittest.TestCase):
-    def install(self, *disks, flag="t3os.auto", full="", layout="partitions"):
+    def install(self, *disks, flag="t3os.auto", full="", layout="partitions", boot="8:1", stick=STICK_DISK):
         """The disk that early.sh gives to the installer, or its message when it stops."""
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp, "autoinstall.yaml")
@@ -47,9 +46,17 @@ class DiskGuardTests(unittest.TestCase):
             card = Path(tmp, "mmcblk1/device")
             card.mkdir(parents=True)
             (card / "type").write_text("SD\n")
+            # sysfs: 8:1 is sda1, 8:0 is sda, and 252:0 is what Ventoy puts on top of sda1.
+            sda, ventoy = Path(tmp, "devices/sda"), Path(tmp, "devices/dm-0")
+            for folder in (sda / "sda1", ventoy / "slaves", Path(tmp, "dev/block")):
+                folder.mkdir(parents=True)
+            (sda / "sda1/partition").write_text("1\n")
+            (ventoy / "slaves/sda1").symlink_to(sda / "sda1")
+            for number, device in (("8:0", sda), ("8:1", sda / "sda1"), ("252:0", ventoy)):
+                Path(tmp, "dev/block", number).symlink_to(device)
             result = subprocess.run(
                 ["sh", "-c", PROBES + GUARD], input=f"autoinstall {flag} ---\n", text=True, capture_output=True,
-                env={"disks": "\n".join((STICK_DISK, *disks)), "full": full, "layout": layout,
+                env={"disks": "\n".join((stick, *disks)), "full": full, "layout": layout, "boot": boot,
                      "answers": str(config), "sys": tmp, "PATH": os.environ["PATH"]})
             before, after = (path.read_text() for path in (STICK / "autoinstall.yaml", config))
             if result.returncode:
@@ -65,6 +72,14 @@ class DiskGuardTests(unittest.TestCase):
             for full in ("nvme0n1", "sdc"):  # also a disk that the install would not use
                 with self.subTest(layout=layout, full=full):
                     self.assertNotIn(self.install(NVME, HARD_DISK, full=full, layout=layout), ("nvme0n1", "sdc"))
+
+    def test_never_takes_the_drive_that_it_runs_from(self):
+        # Not every stick says that it is USB. Here it is also the largest SSD.
+        stick = "sda disk 2000000000000 0 sata"
+        for boot in ("8:0", "8:1", "252:0"):  # a whole disk, a partition, and Ventoy
+            for flag in ("t3os.auto", "t3os.erase"):
+                with self.subTest(boot=boot, flag=flag):
+                    self.assertEqual(self.install(NVME, flag=flag, boot=boot, stick=stick), "nvme0n1")
 
     def test_only_erase_entry_bypasses_the_guard(self):
         commands = [line for line in (STICK / "grub.cfg").read_text().splitlines()
