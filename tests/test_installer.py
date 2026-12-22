@@ -1,5 +1,6 @@
 """Exercise installer disk checks and allocation with simulated devices."""
 
+import json
 import os
 import re
 import shutil
@@ -327,6 +328,28 @@ echo "after the error"
                                         env={"names": names, "PATH": os.environ["PATH"]})
                 self.assertEqual((result.returncode, Path(tmp, "done").exists(), Path(tmp, "retry").exists()),
                                  (0, True, False) if done else (1, False, True), result.stderr)
+
+    def test_the_ping_says_only_that_an_install_finished(self):
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        ping = "count_install() {" + text.split("\ncount_install() {", 1)[1].split("\nEOF\n}\n", 1)[0] + "\nEOF\n}\n"
+        script = "set -Eeuo pipefail\ntrap 'echo trapped' ERR\n" \
+            'curl() { echo "${@: -1}" >>urls; cat >body; return 6; }\n' + ping + "count_install\necho rebooting"
+        for on in ("1", "0"):
+            with self.subTest(on=on), tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True,
+                                        env={"T3OS_INSTALL_PING": on, "PATH": os.environ["PATH"]})
+                # A failed ping does not stop first boot.
+                self.assertEqual((result.returncode, result.stdout), (0, "rebooting\n"), result.stderr)
+                self.assertEqual(Path(tmp, "body").exists(), on == "1")
+                if on == "0":
+                    continue
+                self.assertEqual(Path(tmp, "urls").read_text(), "https://ingest.t3.codes/v2/events\n")
+                body = json.loads(Path(tmp, "body").read_text())
+                (event,) = body.pop("events")
+                self.assertEqual(body, {"schemaVersion": 2, "tier": "minimal", "installId": None})
+                self.assertRegex(event.pop("uuid"), r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$")
+                self.assertRegex(event.pop("timestamp"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                self.assertEqual(event, {"event": "t3os.install_completed", "properties": {}})
 
 
 class DevToolsTests(unittest.TestCase):

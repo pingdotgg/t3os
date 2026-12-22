@@ -18,6 +18,8 @@
 #                                 none, the console login is locked; SSH and
 #                                 passwordless sudo still work.
 #   T3CODE_CHANNEL                stable (default), nightly, or preview
+#   T3OS_INSTALL_PING             0: the box does not count itself after the install
+#                                 (docs/security.md). DO_NOT_TRACK=1 does the same.
 #   WIFI_SSID, WIFI_PASS_FILE     Wi-Fi. WIFI_PASS also works, but keep
 #                                 secrets out of command lines.
 #   TS_AUTHKEY_FILE, TS_TAGS      Tailscale: an auth key (tskey-auth-...) or an
@@ -100,7 +102,7 @@ allowed = {
     "GITHUB_USER", "SSH_KEYS_FILE", "T3OS_USER", "T3OS_NAME", "T3OS_HOSTNAME",
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
-    "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE",
+    "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK",
 }
 with open(sys.argv[1]) as f:
     for line_no, line in enumerate(f, 1):
@@ -145,6 +147,10 @@ for n in "$prefix" "${T3OS_HOSTNAME:-ok}"; do
 done
 channel=${T3CODE_CHANNEL:-stable}
 [[ $channel =~ ^(stable|nightly|preview)$ ]] || fail "T3CODE_CHANNEL must be stable, nightly, or preview"
+# Either variable turns the ping off. An unclear value does too.
+ping=1
+[[ ${T3OS_INSTALL_PING:-1} == 1 ]] || ping=0
+[[ ${DO_NOT_TRACK:-0} =~ ^(0|false)$ ]] || ping=0
 zone=${T3OS_TIMEZONE:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
 zone=${zone:-UTC}
 [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]] || fail "T3OS_TIMEZONE '$zone' is not a time zone name"
@@ -210,6 +216,7 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/t3os/"
   echo "T3OS_HOSTNAME=${T3OS_HOSTNAME:-}"
   echo "T3OS_HOSTNAME_PREFIX=$prefix"
   echo "T3CODE_CHANNEL=$channel"
+  echo "T3OS_INSTALL_PING=$ping"
   echo "T3OS_LOCK_PASSWORD=$([[ -n ${T3OS_PASSWORD_HASH:-} ]] && echo 0 || echo 1)"
 } >"$stage/t3os/settings"
 # Any valid hash when there is none: late.sh locks the password then.
@@ -315,4 +322,9 @@ if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PA
 if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi
 if [[ -n ${T3OS_PASSWORD_HASH:-} ]]; then row "Password hash" T3OS_PASSWORD_HASH; fi
 echo
+if ((ping)); then
+  echo "After the install, the PC sends one anonymous \"install completed\" ping. T3OS_INSTALL_PING=0 turns it off."
+else
+  echo "The PC does not send the \"install completed\" ping."
+fi
 echo "built $out: t3os $release (build $build_id)"

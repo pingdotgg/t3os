@@ -75,6 +75,8 @@ has the longer story.
 - **It lets you in over SSH, with your key only.** A firewall refuses other new
   connections from the internet. Your own network can open what an agent starts. The
   disk is not encrypted. Read [Security](docs/security.md).
+- **It counts itself once.** After the install, the PC sends us one anonymous "install
+  completed" ping. [See all of it, or turn it off](docs/security.md#what-t3os-sends).
 
 It installs normal Ubuntu 26.04 Server with Claude Code, Codex, [T3 Code](https://t3.codes)
 and the settings that agents need. It is not a new Linux distribution.

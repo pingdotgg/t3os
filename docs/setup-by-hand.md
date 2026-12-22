@@ -54,6 +54,7 @@ on this computer. Add lines for more:
 | `T3OS_TIMEZONE=Europe/Berlin` | Another time zone |
 | `WIFI_SSID="Home Network"` and `WIFI_PASS_FILE=~/.config/t3os/secrets/wifi` | Joins this Wi-Fi network |
 | `TS_AUTHKEY_FILE=~/.config/t3os/secrets/tailscale` | Joins your tailnet with a [Tailscale auth key](https://login.tailscale.com/admin/settings/keys) |
+| `T3OS_INSTALL_PING=0` | Turns off the [anonymous ping](security.md#what-t3os-sends) after the install. `DO_NOT_TRACK=1` works too |
 
 Make a Tailscale key that is **not** reusable. It works once, so nobody can use it
 again if you lose the stick.

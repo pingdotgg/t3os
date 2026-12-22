@@ -245,6 +245,12 @@ For one box, set `T3OS_HOSTNAME`. For several, set
 `t3os-<MAC>`). For `SSH_KEYS_FILE`, write the GitHub keys and this machine's
 public key into one file.
 
+After the install, the PC sends one anonymous "install completed" ping
+(`docs/security.md`, "What t3os sends"). It needs no line in the plan and no question. If
+the user asks what t3os sends, tell them. If they do not want it, add
+`T3OS_INSTALL_PING=0`. The builder also obeys `DO_NOT_TRACK=1` from this machine's
+environment, so do not unset it.
+
 ## 6. Collect the secrets
 
 Most setups need only the Wi-Fi password. Use a saved one, in

@@ -36,7 +36,7 @@ mkdir -p "$work"
 ssh-keygen -q -t ed25519 -N "" -f "$work/id"
 env -i HOME="$work" PATH="$PATH" T3OS_HOME="$work/keys" SSH_KEYS_FILE="$work/id.pub" \
   T3OS_USER=tester T3OS_HOSTNAME=t3os-vm T3CODE_CHANNEL="${T3CODE_CHANNEL:-stable}" \
-  T3OS_TIMEZONE=America/Los_Angeles OUT_ISO="$work/t3os.iso" \
+  T3OS_INSTALL_PING=0 T3OS_TIMEZONE=America/Los_Angeles OUT_ISO="$work/t3os.iso" \
   EXTRA_CMDLINE="console=tty0 console=ttyS0" "$root/stick/build.sh"
 
 echo "t3os-vm $(cut -d' ' -f1,2 "$work/keys/ssh_host_ed25519_key.pub")" >"$work/known_hosts"

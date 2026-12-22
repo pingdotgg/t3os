@@ -90,6 +90,21 @@ class StampTests(unittest.TestCase):
         self.assertEqual(menu[0], f"Install t3os on an empty disk ({name}, {self.commit[:7]})")
         self.assertTrue(all(len(entry) < 78 for entry in menu), menu)
 
+    def test_either_variable_turns_the_install_ping_off(self):
+        config = self.tmp / "build.env"
+        self.env["T3OS_CONFIG"] = str(config)
+        for env, line, ping in (({}, "", 1), ({"T3OS_INSTALL_PING": "0"}, "", 0), ({"DO_NOT_TRACK": "1"}, "", 0),
+                                ({"DO_NOT_TRACK": "true"}, "", 0), ({"DO_NOT_TRACK": "0"}, "", 1),
+                                ({"T3OS_INSTALL_PING": "1", "DO_NOT_TRACK": "1"}, "", 0),
+                                ({}, "T3OS_INSTALL_PING=0", 0), ({}, "DO_NOT_TRACK=1", 0)):
+            with self.subTest(env=env, line=line):
+                config.write_text(line + "\n")
+                result = subprocess.run([self.clone / "stick/build.sh"], env={**self.env, **env}, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                settings = (self.clone / "stick/.cache/stage/t3os/settings").read_text()
+                self.assertIn(f"\nT3OS_INSTALL_PING={ping}\n", settings)
+                self.assertIn("sends one anonymous" if ping else "does not send", result.stdout)
+
     def test_uncommitted_changes_keep_the_commit_and_say_so(self):
         (self.clone / "CONTRIBUTING.md").write_text("not on the stick")
         self.assertFalse(self.build(self.clone)[0]["modified"])

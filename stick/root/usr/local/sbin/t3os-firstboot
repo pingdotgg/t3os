@@ -7,7 +7,7 @@
 set -Eeuo pipefail
 export DEBIAN_FRONTEND=noninteractive
 state=/var/lib/t3os
-# T3OS_USER, T3OS_HOSTNAME, T3OS_HOSTNAME_PREFIX, T3CODE_CHANNEL (from build.sh).
+# T3OS_USER, T3OS_HOSTNAME, T3OS_HOSTNAME_PREFIX, T3CODE_CHANNEL, T3OS_INSTALL_PING (from build.sh).
 . /etc/t3os/settings
 user=$T3OS_USER
 current=start
@@ -216,6 +216,22 @@ repair_packages() {
   "${apt[@]}" --fix-broken install || true
 }
 
+# Tells us that one more install finished, and nothing about the PC or its owner. This is
+# all of it, see docs/security.md. The ID is the time and a random number, because the
+# server wants a UUID of version 7. One try: a failure must not matter to the install.
+count_install() {
+  [[ $T3OS_INSTALL_PING == 1 ]] || return 0
+  local ms random
+  ms=$(printf %012x $(($(date +%s) * 1000)))
+  random=$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')
+  curl -q -fsS -m 10 -o /dev/null -A t3os -H 'content-type: application/json' --data-binary @- \
+    https://ingest.t3.codes/v2/events <<EOF || true
+{"schemaVersion":2,"tier":"minimal","installId":null,"events":[{"event":"t3os.install_completed",
+"uuid":"${ms:0:8}-${ms:8}-7${random:0:3}-8${random:3:3}-${random:6}",
+"timestamp":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","properties":{}}]}
+EOF
+}
+
 # apt's daily jobs can hold the package lock for minutes on a fresh box.
 # Pause them until first boot is done.
 systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service || true
@@ -270,6 +286,7 @@ elif grep -q '^t3os: .* failed$' "$state/tools.log"; then
 else
   status "ready: ssh $user@$(hostname) $ts"
 fi
+count_install
 # Always reboot once: the new kernels, the RAM that kdump held, and the user's new
 # GPU groups (for the agent screen) all take effect only after a reboot. The
 # done stamp keeps this unit from running again.

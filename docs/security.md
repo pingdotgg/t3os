@@ -89,16 +89,26 @@ key of Claude Code, and the login of Codex. The plan lists what gets copied befo
 
 ## What t3os sends
 
-t3os sends us nothing unless you say yes to it.
+- **One ping after the install.** When first boot is done, the PC tells
+  `ingest.t3.codes`, the server that T3 Code uses, that an install finished. We want to
+  know roughly how many there are. This is the whole message:
 
-- **Reports.** When an agent has a problem with t3os, it can write a report with
-  `t3os feedback`. The agent must show you the whole text and wait for your yes. The
+  ```json
+  {"schemaVersion":2,"tier":"minimal","installId":null,"events":[{"event":"t3os.install_completed",
+  "uuid":"<the time and a random number>","timestamp":"<the time>","properties":{}}]}
+  ```
+
+  It has nothing about you or the PC. The server sees the IP address of your network, as
+  with any request, and does not store it. The PC tries once, and never sends it again.
+  To turn it off, set `T3OS_INSTALL_PING=0` or `DO_NOT_TRACK=1` when you make the stick:
+  as an environment variable, or as a line in `build.env`.
+- **Reports, only with your yes.** When an agent has a problem with t3os, it can write a
+  report with `t3os feedback`. The agent must show you the whole text and wait for your yes. The
   rule is an instruction to the agent, not a lock: agents have `sudo` here. A report
   has the agent's description, which can include log lines, the t3os version, the model
   of the PC, the kernel, and the names of failed checks. It has no name, address or ID
   of you or the PC, and the command masks what looks like one. It goes to
-  `ingest.t3.codes`, the server that T3 Code uses. Copies stay in
-  `~/.local/state/t3os/feedback`.
+  `ingest.t3.codes` too. Copies stay in `~/.local/state/t3os/feedback`.
 - **The newest release.** Once a day, when an agent session starts, the PC asks GitHub
   which release is the newest. GitHub sees the IP address of your network, as with any
   download. The command also asks when someone runs `t3os info`, `guide` or `update`.
@@ -131,8 +141,8 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
 - First boot runs the installers of Claude Code, Codex, T3 Code and some dev
   tools from their own websites. t3os does not check what is in them.
 
-t3os collects no usage data. Ubuntu and the tools on it have their own rules, for
-example [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/telemetry.md).
+t3os collects no usage data. It only [counts installs](#what-t3os-sends). Ubuntu and the
+tools on it have their own rules, for example [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/telemetry.md).
 
 ## Report a security problem
 
