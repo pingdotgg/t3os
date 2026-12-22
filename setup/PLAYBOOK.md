@@ -134,7 +134,8 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
   `model_provider` or a `[model_providers.*]` table?
 - **T3 Code here.** `t3 --version`, or the name of the app. "nightly" in it means nightly.
   `t3 connect status --json` with `"linked": true` means that they use T3 Connect. It does
-  not show the email of the account, so take their git or GitHub email as a guess.
+  not show the email of the account, so take their git or GitHub email as a guess. An
+  address with `noreply` in it is never the one.
 - **USB drives.** `diskutil list external physical` on macOS,
   `lsblk -dno NAME,TRAN,SIZE,MODEL` on Linux. Section 7 has the details.
 - **Names in use.** `Host` lines in `~/.ssh/config`, and the machines on the tailnet.
