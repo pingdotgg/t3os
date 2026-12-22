@@ -222,7 +222,7 @@ repair_packages() {
 # failure must not matter to the install. Settings from before the ping do not have it.
 count_install() {
   [[ ${T3OS_INSTALL_PING:-0} == 1 && ! -e $state/counted ]] || return 0
-  touch "$state/counted"
+  touch "$state/counted" || return 0
   local ms random
   ms=$(printf %012x $(($(date +%s) * 1000)))
   random=$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')
