@@ -42,6 +42,9 @@ T3OS_HOSTNAME=t3os
 EOF
 ```
 
+Change `t3os` to a name for this PC, such as `minisforum-1`. Each PC needs its own name. The
+examples below say `t3os`, so use your name there too.
+
 This is enough for a PC on Ethernet. The login name on the PC is your login name
 on this computer. Add lines for more:
 

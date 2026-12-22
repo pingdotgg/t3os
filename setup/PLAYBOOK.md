@@ -16,7 +16,7 @@ These come from real setup sessions. Each one fixed a failure that happened.
 
 - **Decide. Do not ask.** The setup machine has nearly every answer: how its owner
   signs in, which network and tools they use. Read it (section 3), set the box up the
-  same way, and show one short plan (section 4). The user answers with "go", or changes
+  same way, and show one short plan (section 4). The user names the PC and says "go", or changes
   a line. Never send a list of questions, a menu of options or a form.
 - **Secrets never go in chat or in command text.** Wi-Fi passwords, Tailscale
   keys, and tokens go in files under `~/.config/t3os/secrets/` (mode 600). Pass
@@ -145,7 +145,7 @@ Choose each line yourself:
 | Line | Choose |
 |---|---|
 | USB drive | The one that is plugged in, by model and size. A backup disk is a USB drive too, so choose it yourself only up to 256 GB and without personal files |
-| Name | `t3os`. If that name is in use, `t3os-2` and so on |
+| Name | Your suggestion for the question at the end of the plan. People have several of these PCs, so never suggest plain `t3os`. If they said a name or what the PC is, use that, such as `minisforum-1`. Else continue the pattern of their other machines. Without a pattern, `t3os-1`. It must not be in use |
 | Login, time zone | As on this machine |
 | Network | The Wi-Fi network at the top of the saved list. Ethernet always works too, so never ask about it |
 | Tailscale | Yes if this machine is on a tailnet. The user clicks one login link after the install, so no key is needed. Without a tailnet, leave the line out |
@@ -161,10 +161,10 @@ old Tailscale key. That key may be used up.
 Then send this message, with real values, and nothing before or after it. Leave out each
 line that does not apply:
 
-> **Here is the plan. Say "go", or tell me what to change.**
+> **Here is the plan. Tell me the name for this PC, and anything to change.**
 >
 > - **USB drive:** I erase the 61.9 GB Lexar and write the installer to it.
-> - **PC:** its disk gets erased. The PC is called `t3os`, and you log in as `octocat`.
+> - **PC:** its disk gets erased. You log in as `octocat`.
 > - **Network:** Wi-Fi "Home Network", or a cable. macOS asks you to allow the password.
 > - **Tailscale:** it joins your tailnet. You click one link.
 > - **SSH:** this Mac and your GitHub keys can log in.
@@ -174,8 +174,13 @@ line that does not apply:
 >
 > It takes about an hour, mostly waiting. Agents on the PC can do everything without a
 > password. The USB drive holds your Wi-Fi password, so keep it private.
+>
+> **What should this PC be called?** If you say "go", it is `minisforum-1`.
 
-**Add a question only when the work cannot go on without the answer.** One line, at the
+**The name is the only thing that you always ask,** because this computer does not know it.
+If they answer without a name, use your suggestion, and repeat it in your next message.
+
+**Add another question only when the work cannot go on without the answer.** One line, at the
 end, with your best guess. These are the cases:
 
 - No USB drive is plugged in: ask them to plug in one of 8 GB or more. When it is there,
@@ -206,7 +211,7 @@ setting at its top. Use `*_FILE` settings for secrets. Example:
     GITHUB_USER=octocat
     SSH_KEYS_FILE=/Users/octocat/.config/t3os/authorized_keys   # only if needed
     T3OS_USER=octocat
-    T3OS_HOSTNAME=t3os
+    T3OS_HOSTNAME=minisforum-1
     T3OS_TIMEZONE=Europe/Berlin
     T3CODE_CHANNEL=stable
     WIFI_SSID="Home Network"
