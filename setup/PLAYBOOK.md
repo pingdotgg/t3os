@@ -460,8 +460,8 @@ box's services. Run the rest in parallel.
 - **T3 Code:** skip this if the user does not use it. `ssh <name>`, then `claude` or
   `codex`, is enough. The box's server already accepts devices on its own
   network and tailnet that have a pairing code. Use the first way that fits:
-  - T3 Connect, when this machine uses it or the user has no Tailscale. There is no link to
-    paste, and the box then appears on each device of the account. Do this at the same time
+  - T3 Connect, when this machine uses it. There is no link to paste, and the box then
+    appears on each device of the account. Do this at the same time
     as the Tailscale click, so the user does both in one go:
 
         ssh <name> 't3 connect --for "$(cat)" --json' <~/.config/t3os/secrets/t3-email
@@ -473,7 +473,7 @@ box's services. Run the rest in parallel.
   - Tailscale: `ssh <name> 't3 pair --tailscale --ttl 1h --label <this machine>'`.
     It needs MagicDNS and HTTPS certificates. If it says that Serve is not
     enabled, the user turns them on at https://login.tailscale.com/admin/dns.
-  - No Tailscale and no T3 account, local network only:
+  - Neither of them, local network only. Tell them that T3 Connect also works from anywhere:
     `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair --ttl 1h --label <this machine>'`.
     Use the link in the line `Pairing URL`. On a new box `t3 up` changes nothing. If it was
     off, it returns before the server has restarted, so the pause matters.
