@@ -6,9 +6,9 @@ This page is the reference for people who want to know or change how it works.
 
 ## How it works
 
-1. `build.sh` downloads the Ubuntu 26.04 Server ISO and checks it. It adds your
-   settings, the files in `root/` and a newer kernel. The result is
-   `.cache/t3os-<version>-<commit>.iso`.
+1. `build.sh` downloads the Ubuntu 26.04 Server ISO and the
+   [package layer](#package-layer) and checks them. It adds your settings and the files
+   in `root/`. The result is `.cache/t3os-<version>-<commit>.iso`.
 2. `flash.sh` writes the ISO to a USB drive and compares every byte.
 3. The PC starts from the drive. `early.sh` picks the disk. It stops the install if an
    internal disk has partitions or a file system. Only the menu entry with ERASE skips
@@ -16,7 +16,7 @@ This page is the reference for people who want to know or change how it works.
 4. Ubuntu's own installer runs without network, with `autoinstall.yaml`. Then
    `late.sh` copies `root/` into the new system.
 5. At the first start, `t3os-firstboot` sets up storage, the name, Tailscale,
-   packages, agents, dev tools and the agent screens. It restarts the PC once.
+   newer packages, agents, dev tools and the agent screens. It restarts the PC once.
 6. `desktop.sh` and `github.sh` finish the setup over SSH.
 
 ## Before you build
@@ -50,6 +50,7 @@ absolute paths, `~/` or `$HOME/`. Quote values with spaces or `#`.
 | `TS_AUTHKEY_FILE`, `TS_TAGS` | Tailscale auth key, or an OAuth client secret with its tags | Not joined |
 | `T3OS_INSTALL_PING` | `0` turns off the [anonymous ping](../docs/security.md#what-t3os-sends) after the install. `DO_NOT_TRACK=1` does too | `1` |
 | `T3OS_HOME` | Folder for the SSH host key and `known_hosts` | `~/.config/t3os` |
+| `T3OS_LAYER` | A [package layer](#package-layer) that you built, or `none` | The one of the release |
 
 ## What it installs
 
@@ -62,6 +63,36 @@ absolute paths, `~/` or `$HOME/`. Quote values with spaces or `#`.
 - **Remote access:** OpenSSH, Tailscale, TigerVNC
 
 It removes snap. Docker is not included. An agent can install it.
+
+## Package layer
+
+Most of the first start was downloading and installing packages. The package layer has
+them already installed, so the PC gets them from the USB drive.
+
+- Ubuntu's ISO holds the server as two layers of files, and its installer copies one on
+  top of the other. `build.sh` adds ours as the third.
+- A release has the layer as a file of about 1.2 GB. `layer.sha256` in the release has its
+  checksum. A wrong file stops the build.
+- The layer only saves time. First boot runs the same package steps with and without it,
+  and gets what is newer. A Git clone has no layer, and neither has a build that could
+  not download it. Then `build.sh` puts only the newer kernel on the ISO, and the PC
+  downloads the rest.
+- It has the packages from Ubuntu, the GitHub CLI and Tailscale. Chrome and the agents
+  come from their makers at the first start.
+- The package names are in `root/usr/local/lib/t3os/packages.sh`, for first boot and for
+  the layer.
+
+To build one, on Linux with `sudo` and `squashfs-tools`:
+
+```sh
+stick/layer.sh
+T3OS_LAYER=stick/.cache/t3os-packages.squashfs stick/build.sh
+```
+
+`layer.sh` also writes `t3os-packages.txt`, the list of the packages with their source
+packages. It stops when the layer is too large for a GitHub release (2 GiB), or when
+Ubuntu's installer could not use it. The installer has no network and takes GRUB for
+UEFI from the ISO, so the packages in the layer must fit those older ones.
 
 ## Storage
 
@@ -131,7 +162,8 @@ our own.
 - At each start, `t3os-kernel-check` looks for a crash of the running kernel and
   for a network card without a driver. It shows an error on the console, at SSH
   login and in the doctor. It never changes the kernel.
-- [Known catches](../README.md#known-catches) says how to use an older kernel.
+- Ubuntu's own Linux 7.0 is installed too. [Known catches](../README.md#known-catches)
+  says how to use it.
 
 ## Clock
 
@@ -186,8 +218,11 @@ listed at the top of the script. It takes 15 to 30 minutes.
 
 It builds an ISO with test keys and installs it from a virtual USB drive onto an
 empty disk. The hardware clock is 400 days wrong, and time servers are blocked.
-After first boot it checks the version, the kernel, the clocks, file permissions, services, the
+After first boot it checks the version, the kernels, the clocks, file permissions, services, the
 storage layout, KVM access and `bin/t3os-doctor`.
+
+A clone tests the installer without a package layer. To test one, set `T3OS_LAYER` to its
+file.
 
 It does not test Wi-Fi, a Tailscale join, real firmware or `desktop.sh`. The other
 tests need no VM: `python3 -m unittest discover tests`.
@@ -196,7 +231,8 @@ tests need no VM: `python3 -m unittest discover tests`.
 
 | File | Runs | Does |
 |---|---|---|
-| `build.sh` | your computer | Builds the ISO. `build.sh fetch` only downloads Ubuntu |
+| `build.sh` | your computer | Builds the ISO. `build.sh fetch` only downloads Ubuntu and the package layer |
+| `layer.sh` | Linux, for a release | Builds the [package layer](#package-layer) |
 | `secret.sh` | your computer, in a terminal | Asks for a password or key and saves it for the build |
 | `flash.sh` | your computer, in a terminal | Shows the USB drive, asks, then writes and checks it |
 | `find.sh` | your computer | Finds your PCs by their SSH host key, on the tailnet and the local network |
@@ -206,7 +242,7 @@ tests need no VM: `python3 -m unittest discover tests`.
 | `autoinstall.yaml` | installer | Answers for Ubuntu's installer. `build.sh` fills in the user and time zone |
 | `early.sh` | installer, start | Picks the disk. Stops when an internal disk is not empty |
 | `screen.sh` | installer | Draws the installer's screen: the steps, and one clear message with a code when it stops or breaks |
-| `late.sh` | installer, end | Copies `root/`, the settings, the SSH keys and the kernel. Sets up `sudo` and the network |
+| `late.sh` | installer, end | Copies `root/`, the settings and the SSH keys, and the kernel when there is no package layer. Sets up `sudo` and the network |
 | `install-linux-user.sh` | first boot | Dev tools in the home folder |
 | `root/` | the PC | All files that t3os adds to Ubuntu |
 
@@ -215,6 +251,7 @@ The main files in `root/`:
 | File | Does |
 |---|---|
 | `usr/local/sbin/t3os-firstboot` | All steps of the first start. Each step leaves a stamp in `/var/lib/t3os`, so a retry skips finished steps. A blocked website does not stop the other steps |
+| `usr/local/lib/t3os/packages.sh` | The names of the packages, for first boot and `layer.sh` |
 | `usr/local/lib/t3os/storage.sh` | Swap, T3 Code data and `/home` |
 | `usr/local/lib/t3os/clock.py` | Corrects a wrong clock |
 | `usr/local/lib/t3os/release` | Prints the version, such as `Alpha Release 0.0.1 (a9ff2c4)`, from the history |

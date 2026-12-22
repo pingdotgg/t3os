@@ -18,6 +18,8 @@
 #   RTC_OFFSET       hardware clock error (default "+400 days", so TLS
 #                    certificates look expired. Try "+7 hours" too)
 #   T3CODE_CHANNEL   default stable, what people get
+#   T3OS_LAYER       the package layer to test (stick/layer.sh), or none. By default a
+#                    release tests its own, and a clone has none
 # Needs KVM, passwordless sudo, qemu-system-x86, qemu-utils, ovmf, xorriso,
 # 12 GB of free RAM and about 30 GB of disk. Use a disposable host: the time
 # block is a firewall rule for this user, removed at exit.
@@ -37,7 +39,7 @@ ssh-keygen -q -t ed25519 -N "" -f "$work/id"
 env -i HOME="$work" PATH="$PATH" T3OS_HOME="$work/keys" SSH_KEYS_FILE="$work/id.pub" \
   T3OS_USER=tester T3OS_HOSTNAME=t3os-vm T3CODE_CHANNEL="${T3CODE_CHANNEL:-stable}" \
   T3OS_INSTALL_PING=0 T3OS_TIMEZONE=America/Los_Angeles OUT_ISO="$work/t3os.iso" \
-  EXTRA_CMDLINE="console=tty0 console=ttyS0" "$root/stick/build.sh"
+  T3OS_LAYER="${T3OS_LAYER:-}" EXTRA_CMDLINE="console=tty0 console=ttyS0" "$root/stick/build.sh"
 
 echo "t3os-vm $(cut -d' ' -f1,2 "$work/keys/ssh_host_ed25519_key.pub")" >"$work/known_hosts"
 cat >"$work/ssh_config" <<EOF
@@ -140,6 +142,15 @@ echo "== kernel"
 # The box runs the kernel that apt tracks, so kernel updates reach it.
 box 'uname -r; dpkg-query -W -f "\${Depends}" linux-image-generic-hwe-26.04-edge | grep -q "linux-image-$(uname -r)"' ||
   fail "the running kernel is not the one apt updates"
+# README.md tells people to use Linux 7.0 when 7.3 does not work on their PC.
+box 'v=$(ls /boot/vmlinuz-7.0.* | sort -V | tail -n 1 | sed "s|.*/vmlinuz-||") && echo "$v" && test -s "/boot/initrd.img-$v" &&
+  sudo grep -q "menuentry .Ubuntu, with Linux $v. " /boot/grub/grub.cfg' || fail "there is no Linux 7.0 to go back to"
+
+echo "== packages"
+# With a package layer, first boot has little to download here.
+box 'grep -hE "^(Need to get|[0-9]+ upgraded)" /var/lib/t3os/{tailscale_join,packages,tools,desktop}.log'
+box 'test -z "$(dpkg --audit)" && sudo apt-get check -qq && test ! -e /usr/sbin/policy-rc.d &&
+  ! dpkg-query -W -f "\${Package} \${db:Status-Status}\n" snapd kdump-tools 2>/dev/null | grep " installed"' || fail "the packages are not right"
 
 echo "== clocks"
 box "journalctl -b all -u t3os-firstboot -o cat | grep 't3os: clock was'" || fail "first boot did not correct the clock"

@@ -38,16 +38,18 @@ rm -f "$t"/etc/ssh/ssh_host_*
 install -m 600 "$src/ssh_host_ed25519_key" "$t/etc/ssh/ssh_host_ed25519_key"
 install -m 644 "$src/ssh_host_ed25519_key.pub" "$t/etc/ssh/ssh_host_ed25519_key.pub"
 
-# wpasupplicant is not in the installed image. It and its one missing
-# dependency are in the ISO pool. The newer kernel comes from build.sh; the box
-# boots it by default because it is the newest.
-mkdir -p "$t/var/cache/t3os"
-cp /cdrom/pool/main/p/pcsc-lite/libpcsclite1_*_amd64.deb \
-  /cdrom/pool/main/w/wpa/wpasupplicant_*_amd64.deb "$src"/debs/*.deb "$t/var/cache/t3os/"
-curtin in-target -- sh -c 'dpkg -i /var/cache/t3os/*.deb'
-# The kernel's own GRUB hook does not run in the installer, so the first boot
-# would still use the old kernel.
-curtin in-target -- update-grub
+# With the package layer, wpasupplicant and the newer kernel are there already. Without it,
+# wpasupplicant and its one missing dependency come from the ISO pool, and the kernel from
+# build.sh. The box boots the newer kernel by default because it is the newest.
+if [ -d "$src/debs" ]; then
+  mkdir -p "$t/var/cache/t3os"
+  cp /cdrom/pool/main/p/pcsc-lite/libpcsclite1_*_amd64.deb \
+    /cdrom/pool/main/w/wpa/wpasupplicant_*_amd64.deb "$src"/debs/*.deb "$t/var/cache/t3os/"
+  curtin in-target -- sh -c 'dpkg -i /var/cache/t3os/*.deb'
+  # The kernel's own GRUB hook does not run in the installer, so the first boot
+  # would still use the old kernel.
+  curtin in-target -- update-grub
+fi
 
 # Ethernet here. Wi-Fi comes from t3os-wifi.service at every boot, for
 # whatever Wi-Fi card the box has then (netplan's networkd backend needs it by name).

@@ -70,9 +70,13 @@ name() {
   [[ $T3OS_LOCK_PASSWORD == 0 ]] || passwd -l "$user"
   sed -i '/^127\.0\.1\.1 /d' /etc/hosts
   echo "127.0.1.1 $host" >>/etc/hosts
+  # From the package layer, avahi already runs, with the name from the installer.
+  systemctl try-restart avahi-daemon 2>/dev/null || true
 }
 
 . /usr/local/lib/t3os/storage.sh
+# shellcheck source=stick/root/usr/local/lib/t3os/packages.sh
+. /usr/local/lib/t3os/packages.sh
 
 # Chrony can take a long time or fail (one PC was 7 hours fast). A failed check
 # does not stop setup.
@@ -118,33 +122,16 @@ tailscale_join() {
   systemctl start --no-block t3os-tailscale.service
 }
 
+# After an install with the package layer (stick/layer.sh), most of this is there already, and
+# apt gets only what is newer.
 packages() {
-  # kdump holds 512 MB of RAM for crash dumps that nobody reads.
-  "${apt[@]}" purge --auto-remove snapd kdump-tools
+  "${apt[@]}" purge --auto-remove "${unwanted_packages[@]}"
   update-grub
-  printf 'Package: snapd\nPin: release a=*\nPin-Priority: -10\n' >/etc/apt/preferences.d/no-snapd
-  # GitHub CLI from GitHub's own repo. Ubuntu's gh lags behind, but it will do on a
-  # network that blocks GitHub's.
-  install -d -m 755 /etc/apt/keyrings
-  if curl -fsSL -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-    https://cli.github.com/packages/githubcli-archive-keyring.gpg; then
-    echo 'deb [signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main' \
-      >/etc/apt/sources.list.d/github-cli.list
-  fi
+  add_github_source
   "${apt[@]}" update
   "${apt[@]}" full-upgrade
-  # Common dev tools, avahi for <name>.local, and iw for the Wi-Fi
-  # power-saving hook. ffmpeg from here skips a GitHub binary download in
-  # install-linux-user.sh, which has failed before.
-  "${apt[@]}" install git gh git-lfs curl wget jq ripgrep fd-find tmux btop \
-    build-essential python3 python3-venv python3-pip unzip bc file bsdextrautils \
-    dnsutils time xvfb xauth hyperfine imagemagick sqlite3 golang-go avahi-daemon \
-    iw python-is-python3 python3-pil ffmpeg
-  # The newest Canonical-signed kernel for 26.04 (Secure Boot keeps working).
-  # t3os-kernel.sources takes it from 26.10 (Linux 7.3), so the bundled kernel
-  # and drivers such as the MT7902 Wi-Fi get updates. Image only: the
-  # linux-generic metapackage wants 26.10 headers, which the pin keeps out.
-  "${apt[@]}" install linux-image-generic-hwe-26.04-edge
+  "${apt[@]}" install "${base_packages[@]}"
+  "${apt[@]}" install "$kernel_package"
   ln -sf /usr/bin/fdfind /usr/local/bin/fd
 }
 

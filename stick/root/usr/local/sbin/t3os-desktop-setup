@@ -10,18 +10,16 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 apt=(apt-get -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef
   -o Dpkg::Options::=--force-confold)
-"${apt[@]}" install tigervnc-standalone-server tigervnc-tools tigervnc-viewer openbox tint2 feh xterm \
-  xdotool x11-utils x11-xserver-utils dbus-x11 at-spi2-core python3-pyatspi \
-  fonts-noto-core fonts-noto-mono fonts-liberation2 mesa-utils vulkan-tools
+# shellcheck source=stick/root/usr/local/lib/t3os/packages.sh
+. /usr/local/lib/t3os/packages.sh
+"${apt[@]}" install "${screen_packages[@]}"
 # GPU access (/dev/dri) for the agent screen and the apps on it, and KVM for
 # Android emulators and VMs. T3 Code sees new groups after a reboot.
 . /etc/t3os/settings 2>/dev/null || true
 usermod -aG render,video,kvm "${T3OS_USER:-${SUDO_USER:-$(id -un 1000)}}"
-# Build packages for Electron apps such as the T3 Code desktop app
-# (its docs/operations/development.md): Rust, libsecret headers, pkg-config.
+"${apt[@]}" install "${electron_packages[@]}"
 # Installing Ubuntu's Rust removes rustup, so keep the Rust that is there.
-"${apt[@]}" install libsecret-1-dev pkg-config
-command -v cargo >/dev/null || "${apt[@]}" install cargo rustc
+command -v cargo >/dev/null || "${apt[@]}" install "${rust_packages[@]}"
 # Openbox with the t3os theme, one desktop (so the bar shows every window), and the
 # t3os menu, which Super+A opens above the bar. The main window of T3 Code fills the
 # screen. Its other windows keep their size.
