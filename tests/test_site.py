@@ -17,7 +17,7 @@ class SiteTests(unittest.TestCase):
     def test_letter_is_the_one_in_the_readme(self):
         self.assertEqual(
             words(re.search(r"<main>(.*?)</main>", PAGE, re.S).group(1)),
-            words(README.split("\n", 1)[1].split("\n## Start", 1)[0]),
+            words(README.split("\n## ", 1)[1].split('\n# "The Slop Line"', 1)[0]),
         )
 
     def test_prompt_is_the_one_in_the_readme(self):

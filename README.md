@@ -1,6 +1,8 @@
-# <img src="docs/header.svg" alt="t3os">
+<img src="docs/header.svg" alt="t3os" width="100%">
 
-t3os is not for you. It's not for me either. t3os was built for your agents.
+## t3os is not for you.
+
+It's not for me either. t3os was built for your agents.
 
 If you only have one computer, you should not use t3os. If you plan to actually open and
 look at the computer that you install this operating system on, you should not use t3os. If
@@ -28,6 +30,10 @@ it isn't, it will be able to install it as it needs.
 No more SSHing in just to type a sudo password. No more clicking 100 permission error flows
 so that your agent can open a browser. It all kind of just works as long as your agent is
 the one doing it.
+
+# "The Slop Line"
+
+Everything below this was written by my LLMs, not me.
 
 ## Start
 
