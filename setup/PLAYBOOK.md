@@ -99,9 +99,9 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
 - **Network.** Wi-Fi or Ethernet. The saved Wi-Fi networks: on macOS,
   `networksetup -listpreferredwirelessnetworks <wifi interface>` (find the
   interface with `networksetup -listallhardwareports`). On Linux,
-  `nmcli -t -f NAME,TYPE connection show` lists the profiles. A profile can have
+  `nmcli -t -e no -f NAME,TYPE connection show` lists the profiles. A profile can have
   another name than its network, so get the real one with
-  `nmcli -g 802-11-wireless.ssid connection show "<NAME>"`. macOS hides the current network's
+  `nmcli -e no -g 802-11-wireless.ssid connection show "<NAME>"`. macOS hides the current network's
   name from most commands (`<redacted>`), and a Mac on Ethernet has none. The
   default is the first saved network: it has the highest priority. Keep the
   exact bytes of the name: one user's network had a curly apostrophe (’), and
@@ -153,7 +153,8 @@ Choose each line yourself:
 | Tailscale | Yes if this machine is on a tailnet. The user clicks one login link after the install, so no key is needed. Without a tailnet, leave the line out |
 | Who can SSH in | This machine's key from section 3, and the keys on their GitHub account |
 | Claude Code, Codex | As on this machine: the same proxy, API key or login. Leave out what is not here |
-| GitHub | If `gh` is signed in: the same login, a new SSH key for the box, the same git name, and signed commits if they are on here |
+| GitHub | If `gh` is signed in: a login of its own for the box, a new SSH key, the same git name, and signed commits if they are on here |
+| What gets copied | One row for each login, key or password that leaves this computer: what it is, and where it comes from. Never the value |
 | T3 Code | The channel on this machine, or stable |
 | How T3 Code reaches the box | T3 Connect if it is linked here, also when there is a tailnet. Do not guess the email of the account, and do not write it in chat. Without T3 Connect here, a pairing link over Tailscale or the local network |
 | Agent screens | Always on. Do not mention them |
@@ -167,14 +168,25 @@ line that does not apply:
 > **Here is the plan. Give this PC a name and say "go", or tell me what to change.**
 >
 > - **USB drive:** I erase the 61.9 GB Lexar and write the installer to it.
-> - **PC:** its disk gets erased. You log in as `octocat`.
+> - **PC:** its disk gets erased, so save what you need from it first. You log in as `octocat`.
 > - **Network:** Wi-Fi "Home Network", or a cable. macOS asks you to allow the password.
 > - **Tailscale:** it joins your tailnet. You click one link.
 > - **SSH:** this Mac and your GitHub keys can log in.
 > - **Claude Code and Codex:** set up like here, with your proxy and your ChatGPT login.
-> - **GitHub:** your login, a new SSH key for the PC, and signed commits as Mona Octocat.
+> - **GitHub:** the PC gets its own login. You approve it with a code in the browser. Agents
+>   there can then read and change all your repositories. Commits are signed as Mona Octocat.
 > - **T3 Code:** nightly, like here. The PC joins your T3 Connect account.
 >   I ask for its email in private, and you approve the PC once in T3 Code.
+>
+> **This gets copied from your Mac to the PC:**
+>
+> | What | From |
+> |---|---|
+> | Wi-Fi password | your keychain |
+> | SSH public keys | `~/.ssh` and GitHub |
+> | Claude Code proxy and its key | `~/.claude/settings.json` |
+> | Codex login (ChatGPT) | `~/.codex/auth.json` |
+> | Git name and email | `~/.gitconfig` |
 >
 > It takes about an hour, mostly waiting. Agents on the PC can do everything without a
 > password. The USB drive holds your Wi-Fi password, so keep it private.
@@ -259,9 +271,10 @@ password goes only to the file. macOS asks the user to allow it. If that fails, 
 
     (umask 077; mkdir -p ~/.config/t3os/secrets; security find-generic-password -D "AirPort network password" -a "<SSID>" -w >~/.config/t3os/secrets/wifi)
 
-On Linux. An empty file means that it needs `sudo`.
+On Linux. An empty file means that it needs `sudo`. Keep `-e no`: without it, `nmcli` puts a
+backslash before each `:` and `\` in the password.
 
-    (umask 077; mkdir -p ~/.config/t3os/secrets; nmcli -s -g 802-11-wireless-security.psk connection show "<NAME>" >~/.config/t3os/secrets/wifi)
+    (umask 077; mkdir -p ~/.config/t3os/secrets; nmcli -s -e no -g 802-11-wireless-security.psk connection show "<NAME>" >~/.config/t3os/secrets/wifi)
 
 ## 7. Check the USB drive
 
@@ -409,9 +422,12 @@ box's services. Run the rest in parallel.
   Open the link in the user's browser yourself (`open` or `xdg-open`), and tell them to
   click Connect. Then change `HostName` in `~/.ssh/config` to the Tailscale name.
 - **Agent screens:** `stick/desktop.sh <name>`.
-- **GitHub:** `GIT_NAME=... GIT_EMAIL=... SIGN=1 stick/github.sh <name>`. It
-  signs `gh` in with this machine's token, makes a GitHub SSH key on the box,
-  and adds it to their account. If `gh` says a scope is missing, run
+- **GitHub:** run `GIT_NAME=... GIT_EMAIL=... SIGN=1 stick/github.sh <name>` in the
+  background. It prints a code and a URL, so that the box gets its own login. Open the
+  URL in the user's browser, and show them the code. Do this at the same time as the
+  Tailscale click. Then the script makes a GitHub SSH key on the box, and `gh` on this
+  machine adds it to their account. Never copy the token of this machine to the box. If
+  `gh` says a scope is missing, run
   `gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key`.
   It opens the browser.
 - **GitHub, without `gh` on this machine:** run

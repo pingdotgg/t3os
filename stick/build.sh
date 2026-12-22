@@ -301,4 +301,18 @@ xorriso -indev "$base" -outdev "$out" \
   -map "$stage/t3os" /t3os \
   -map "$stage/grub.cfg" /boot/grub/grub.cfg \
   -boot_image any replay
+
+# What leaves this computer. The rest, such as the Codex login, is in the plan of
+# setup/PLAYBOOK.md.
+row() { case $2 in "$HOME"/*) set -- "$1" "~${2#"$HOME"}" ;; esac; printf '  %-16s %s\n' "$1" "$2"; }
+echo
+echo "Copied from this computer to the USB drive, and from there to the PC:"
+row WHAT FROM
+row "Login name" "$user"
+row "SSH public keys" "${SSH_KEYS_FILE:-https://github.com/${GITHUB_USER:-}.keys}"
+row "SSH host key" "$keys/ssh_host_ed25519_key"
+if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PASS}"; fi
+if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi
+if [[ -n ${T3OS_PASSWORD_HASH:-} ]]; then row "Password hash" T3OS_PASSWORD_HASH; fi
+echo
 echo "built $out: t3os $release (build $build_id)"

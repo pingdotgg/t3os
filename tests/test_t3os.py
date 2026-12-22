@@ -92,7 +92,7 @@ class CommandTests(unittest.TestCase):
                 (self.tmp / name / file).write_text(body)
         self.history = self.tmp / "history.jsonl"
         self.history.write_text(json.dumps(INSTALL) + "\n")
-        (self.tmp / "wifi.yaml").write_text('access-points:\n  "Attic Net":\n    password: "correct horse"\n')
+        (self.tmp / "wifi.yaml").write_text('access-points:\n  "Attic Net":\n    password: "correct \\"horse"\n')
         for patch in (mock.patch.multiple(
                 t3os, RELEASES=base + "/releases", REPO=base, INTAKE=base + "/v2/events", HISTORY=self.history,
                 RELEASE_TEXT=self.tmp / "none", GUIDE=self.tmp / "guide", DOCTOR=ROOT / "bin/t3os-doctor",
@@ -247,11 +247,11 @@ class FeedbackTests(CommandTests):
         host, user = socket.gethostname(), pwd.getpwuid(os.getuid()).pw_name
         # Split, so that secret scanners do not report this file.
         secret = "ghp" + "_abcdefghijklmnop1234"
-        _, _, _ = self.draft(f"{user}@{host} on Attic Net (correct horse) at 192.0.2.7, /home/octocat/x, me+x@example.com",
+        _, _, _ = self.draft(f"{user}@{host} on Attic Net (correct \"horse) at 192.0.2.7, /home/octocat/x, me+x@example.com",
                              workaround=f"{secret} https://a:b@example.com/x aa:bb:cc:dd:ee:ff /etc/t3os/wifi.yaml")
         report = t3os.read_drafts()[0]["report"]
         both = report["actual"] + report["workaround"]
-        for private in (host, "Attic Net", "correct horse", "192.0.2.7", "octocat", "example.com", secret, "aa:bb"):
+        for private in (host, "Attic Net", "correct", "horse", "192.0.2.7", "octocat", "example.com", secret, "aa:bb"):
             self.assertNotIn(private, both)
         self.assertIn("/etc/t3os/wifi.yaml", both)
 
@@ -301,7 +301,7 @@ class UpdateTests(CommandTests):
     def test_shows_the_commits_and_the_newest_instructions(self):
         self.publish(NEW)
         _, out = self.run_command("update")
-        for part in (f"OLD={OLD.commit}", f"NEW={NEW.commit}", f"git clone {t3os.REPO} ", "steps from 0.0.2"):
+        for part in (f"OLD={OLD.commit}", f"NEW={NEW.commit}", f"git clone {t3os.REPO} ", f"git diff {OLD.commit} {NEW.commit} ", "steps from 0.0.2"):
             self.assertIn(part, out)
         self.publish(OLD)
         _, out = self.run_command("update")

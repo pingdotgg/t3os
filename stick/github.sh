@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Sets up GitHub on a t3os box from the setup machine: gh signed in with this
-# machine's gh token, a GitHub SSH key that stays on the box, a git identity,
+# Sets up GitHub on a t3os box from the setup machine: a gh login of its own, which
+# the user approves in a browser, a GitHub SSH key that stays on the box, a git identity,
 # and pushes over SSH. With SIGN=1, commits and tags are signed with that key,
 # registered on GitHub as a signing key, so they show Verified.
-# Needs gh on this machine. Without it, run `ssh -t <host> gh auth login`.
+# Needs gh on this machine, to register that key. Without it, run `ssh -t <host> gh auth login`.
 #   GIT_NAME=... GIT_EMAIL=... [SIGN=1] stick/github.sh <ssh-host>
 # GIT_NAME and GIT_EMAIL default to this machine's git config.
 # Safe to run again. Each step skips what already works.
@@ -17,12 +17,13 @@ gh auth token --hostname github.com >/dev/null 2>&1 || {
 }
 name=$(r hostname)
 
-# gh: the shared token, stored in a file so fresh SSH and agent sessions can
-# use it. It never prints.
+# gh: its own login. A copy of this machine's token would have more rights than the box
+# needs, and it stops working when gh here renews it. In a file, so fresh SSH and agent
+# sessions can use it. This prints a code and a URL, and waits for the user.
 if ! r 'gh auth status --hostname github.com >/dev/null 2>&1'; then
-  gh auth token --hostname github.com | r 'umask 077; gh auth login --hostname github.com \
-    --git-protocol ssh --skip-ssh-key --insecure-storage --with-token &&
-    chmod 700 ~/.config/gh && chmod 600 ~/.config/gh/hosts.yml ~/.config/gh/config.yml'
+  echo "github: $name gets its own GitHub login. Approve it in your browser:"
+  r 'umask 077; gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --insecure-storage --web &&
+    chmod 700 ~/.config/gh && chmod 600 ~/.config/gh/hosts.yml ~/.config/gh/config.yml' </dev/null
 fi
 
 # GitHub's host keys from its API, then a key for Git over SSH. The private

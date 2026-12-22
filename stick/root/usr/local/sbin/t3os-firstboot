@@ -146,12 +146,6 @@ packages() {
   # linux-generic metapackage wants 26.10 headers, which the pin keeps out.
   "${apt[@]}" install linux-image-generic-hwe-26.04-edge
   ln -sf /usr/bin/fdfind /usr/local/bin/fd
-  # Wi-Fi connected before iw existed, so the dispatcher hook could not run.
-  # `if`, not `&&`: with no Wi-Fi card the test is false, and as the last
-  # command it would fail the step.
-  for dev in /sys/class/net/wl*; do
-    if [[ -e $dev ]]; then iw dev "${dev##*/}" set power_save off; fi
-  done
 }
 
 # A PATH and a user manager for the login user. The steps after this need both.

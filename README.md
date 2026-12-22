@@ -8,6 +8,9 @@ If you only have one computer, you should not use t3os. If you plan to actually 
 look at the computer that you install this operating system on, you should not use t3os. If
 you want something well maintained externally and reliable, you should not use t3os.
 
+If you want an actual OS, t3os is not for you. It's literally just a bunch of hacks on top of
+Ubuntu 26.04.
+
 If you find yourself frustrated that your agents don't have what they need, that they waste
 tokens calling syntaxes that your Mac doesn't support, that they hit permissions errors on
 everything you want to do, that they're unable to take a screenshot to show you what work
@@ -39,7 +42,7 @@ Everything below this was written by my LLMs, not me.
 
 ## Start
 
-**This erases the PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
+**This erases the spare PC.** Open a coding agent on your own computer: T3 Code, Claude Code or
 Codex. Paste this:
 
 ```text
@@ -53,7 +56,7 @@ it makes the stick, tells you what to press on the PC, and connects everything. 
 60 minutes. Most of that is waiting.
 
 The agent needs permission to run commands on your computer. The plan names
-each drive that it erases and each account that it uses. You can read
+each drive that it erases, and has a table of what gets copied to the PC. You can read
 [the playbook](setup/PLAYBOOK.md) first.
 
 No agent? [Set it up by hand](docs/setup-by-hand.md).

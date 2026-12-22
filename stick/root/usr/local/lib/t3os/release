@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Prints which t3os this is, such as `Alpha Release 0.0.1 (67b8cca)`.
+"""Prints which t3os this is, such as `Alpha Release 0.0.1 (a9ff2c4)`.
 
   release [history file]     default: /var/lib/t3os/history.jsonl
 

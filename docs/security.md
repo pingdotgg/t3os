@@ -80,9 +80,12 @@ Logins are plain files in your home folder: Claude Code, Codex, GitHub and T3
 Code. **The disk is not encrypted.** Without a password at start, the PC can
 restart when nobody is there. The price is that a thief can read the disk.
 
-If the setup agent signs in GitHub with `stick/github.sh`, the PC gets a copy of
-the GitHub token from your own computer. If you sign in on the PC itself with
-`gh auth login`, it gets its own token.
+The PC gets its own GitHub login, which you approve in the browser. It is not a copy of the
+one on your computer. It can read and write all repositories that you can.
+
+The setup agent copies other logins only if you use them on your computer: the proxy or API
+key of Claude Code, and the login of Codex. The plan lists what gets copied before you say
+"go", and `stick/build.sh` prints what goes on the USB drive.
 
 ## What t3os sends
 

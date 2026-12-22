@@ -34,7 +34,7 @@ body:
     attributes:
       label: t3os version
       description: The PC shows it on its screen and at each SSH login. If there is no PC yet, paste `VERSION` from your t3os folder.
-      placeholder: Alpha Release 0.0.1 (67b8cca)
+      placeholder: Alpha Release 0.0.1 (a9ff2c4)
     validations:
       required: true
   - type: input

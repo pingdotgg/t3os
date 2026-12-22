@@ -327,7 +327,7 @@ def masker() -> Callable[[str], str]:
     loader.exec_module(doctor)
     user = pwd.getpwuid(os.getuid())
     wifi = subprocess.run(["sudo", "-n", "cat", str(WIFI)], capture_output=True, text=True).stdout
-    private = [user.pw_gecos.split(",")[0], *re.findall(r'"([^"]+)"', wifi)]
+    private = [user.pw_gecos.split(",")[0], *map(json.loads, re.findall(r'"(?:[^"\\]|\\.)+"', wifi))]
     return doctor.masker("box", {socket.gethostname(), socket.gethostname().split(".")[0]}, user.pw_name, private)
 
 
@@ -613,7 +613,7 @@ NEW={newest.commit}
 
   git clone {REPO} ~/.cache/t3os/repo    # or: git -C ~/.cache/t3os/repo fetch --tags origin
   cd ~/.cache/t3os/repo && git rev-parse 'v{newest.version}^{{commit}}'    # must print NEW
-  git diff OLD NEW -- stick bin
+  git diff {now.get('commit') or 'OLD'} {newest.commit} -- stick bin
 
 Do not start before your user says yes to {newest.version}.""")
     print(f"\n{note}Instructions from t3os {copy.release or 'at the install'}:\n\n{text.strip()}")

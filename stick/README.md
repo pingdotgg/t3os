@@ -163,7 +163,7 @@ the commit that you started from.
 what a PC was installed from and how it was updated:
 
 ```json
-{"time":"2026-12-22T03:10:00Z","kind":"install","version":"0.0.1","stage":"alpha","commit":"67b8cca...","modified":false,"build":"20261222-024500","by":"installer"}
+{"time":"2026-12-22T03:10:00Z","kind":"install","version":"0.0.1","stage":"alpha","commit":"a9ff2c4...","modified":false,"build":"20261222-024500","by":"installer"}
 ```
 
 - `commit` has all 40 characters. `build` is the build ID, also in `/etc/t3os/build-id`.
@@ -200,7 +200,7 @@ tests need no VM: `python3 -m unittest discover tests`.
 | `flash.sh` | your computer, in a terminal | Shows the USB drive, asks, then writes and checks it |
 | `find.sh` | your computer | Finds your PCs by their SSH host key, on the tailnet and the local network |
 | `desktop.sh` | your computer | Sets up the agent screens, VNC and the `desktop` MCP server. Later changes come with [an update](../UPDATING.md) |
-| `github.sh` | your computer | Signs in `gh` with your token, adds a GitHub SSH key, sets your Git name and optional signing. It needs `gh` |
+| `github.sh` | your computer | Gives the PC its own GitHub login, which you approve in the browser. Adds a GitHub SSH key, sets your Git name and optional signing. It needs `gh` |
 | `grub.cfg` | stick | The boot menu |
 | `autoinstall.yaml` | installer | Answers for Ubuntu's installer. `build.sh` fills in the user and time zone |
 | `early.sh` | installer, start | Picks the disk. Stops when an internal disk is not empty |
@@ -216,7 +216,7 @@ The main files in `root/`:
 | `usr/local/sbin/t3os-firstboot` | All steps of the first start. Each step leaves a stamp in `/var/lib/t3os`, so a retry skips finished steps. A blocked website does not stop the other steps |
 | `usr/local/lib/t3os/storage.sh` | Swap, T3 Code data and `/home` |
 | `usr/local/lib/t3os/clock.py` | Corrects a wrong clock |
-| `usr/local/lib/t3os/release` | Prints the version, such as `Alpha Release 0.0.1 (67b8cca)`, from the history |
+| `usr/local/lib/t3os/release` | Prints the version, such as `Alpha Release 0.0.1 (a9ff2c4)`, from the history |
 | `usr/local/bin/t3os` | [The command for agents](../docs/daily-use.md#the-t3os-command): facts, guidance, reports and the record of updates. The topics of `t3os guide` are in `docs/guide.txt` |
 | `usr/local/bin/t3os-space` | The daemon for agent screens |
 | `usr/local/lib/t3os/desktop_mcp.py` | The `desktop` MCP server. It needs only Python |
