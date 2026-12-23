@@ -86,7 +86,7 @@ and the settings that agents need. It is not a new Linux distribution.
 - A spare PC with a 64-bit Intel or AMD processor, 8 GB of RAM and 128 GB of disk.
   256 GB or more is better.
 - A USB drive of 8 GB or more. It gets erased too.
-- A Mac or Linux computer with about 8 GB free, to make the stick. Windows may work
+- A Mac or Linux computer with about 10 GB free, to make the stick. Windows may work
   through WSL2, but nobody has tried it on a real PC.
 - An Ethernet cable for the first start, if you can. Wi-Fi also works.
 - A Claude or ChatGPT account, or an API key
@@ -326,6 +326,7 @@ sudo apt-get update && sudo apt-get install -y linux-image-generic-hwe-26.04-edg
 ## License
 
 [MIT](LICENSE). t3os is a set of scripts. Your computer builds the installer from
-Ubuntu, and your PC downloads Claude Code, Codex, Chrome and the other tools from
+Ubuntu and a file of packages from Ubuntu, GitHub and Tailscale, which comes with each
+release. Your PC downloads Claude Code, Codex, Chrome and the other tools from
 their makers. Their terms apply to you. Ubuntu is a trademark of Canonical. t3os is
 not made or endorsed by Canonical, Anthropic, OpenAI, Google or Tailscale.

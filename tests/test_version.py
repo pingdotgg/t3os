@@ -63,6 +63,9 @@ class StampTests(unittest.TestCase):
 
     def unpack(self):
         """The release tarball, unpacked."""
+        layer = self.clone / "stick/.cache/t3os-packages.squashfs"
+        layer.parent.mkdir(exist_ok=True)
+        layer.write_bytes(DEB)  # what the curl above downloads, so build.sh accepts it
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         subprocess.run([self.clone / "bin/publish"], env=self.env, check=True, capture_output=True)
         subprocess.run(["tar", "-xzf", self.clone / "stick/.cache/t3os.tar.gz", "-C", self.tmp], check=True)
@@ -120,6 +123,21 @@ class StampTests(unittest.TestCase):
         with (tree / "stick/late.sh").open("a") as file:
             file.write("# edited\n")
         self.assertTrue(self.build(tree)[0]["modified"])
+
+    def test_a_release_names_the_hash_of_its_layer(self):
+        tree = self.unpack()
+        text = (tree / "stick/layer.sha256").read_text()
+        self.assertEqual(text, f"{hashlib.sha256(DEB).hexdigest()}  t3os-packages.squashfs\n")
+        # Newer than VERSION means edited.
+        self.assertEqual((tree / "stick/layer.sha256").stat().st_mtime, (tree / "VERSION").stat().st_mtime)
+        self.assertFalse(self.build(tree)[0]["modified"])
+
+    def test_a_missing_layer_stops_the_release(self):
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        result = subprocess.run([self.clone / "bin/publish"], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stick/layer.sh", result.stderr)
+        self.assertFalse((self.clone / "stick/.cache/t3os.tar.gz").exists())
 
     def test_no_commit_stops_the_build(self):
         shutil.rmtree(self.clone / ".git")

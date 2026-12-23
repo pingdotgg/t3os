@@ -7,6 +7,8 @@
 #
 # It publishes only when the fast checks and the VM install pass. The setup
 # prompt downloads the newest release, so a broken main never reaches people.
+# The install test builds the package layer, installs with it, and hands over that
+# same file. bin/publish writes its hash into the tarball.
 #
 # To take a broken release back, mark it as a prerelease. "Latest" is then the
 # release before it, and the setup prompt gets that one:
@@ -61,7 +63,7 @@ jobs:
   publish:
     needs: [notes, check, install]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     env:
@@ -69,13 +71,21 @@ jobs:
       TITLE: ${{ needs.notes.outputs.title }}
       NOTES: ${{ needs.notes.outputs.notes }}
       GH_TOKEN: ${{ github.token }}
+      LAYER_SHA256: ${{ needs.install.outputs.layer_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: t3os-packages.squashfs
+          path: stick/.cache
+      - name: The layer is the one that passed the install test
+        run: echo "$LAYER_SHA256  stick/.cache/t3os-packages.squashfs" | sha256sum -c
       # gh uploads the files to a draft and then publishes it, which immutable
       # releases need. It fails when the tag is already a release.
       - run: |
           bin/publish
           gh release create "$TAG" --verify-tag --title "$TITLE" --notes "$NOTES" \
-            stick/.cache/t3os.tar.gz stick/.cache/t3os.tar.gz.sha256 stick/.cache/VERSION
+            stick/.cache/t3os.tar.gz stick/.cache/t3os.tar.gz.sha256 stick/.cache/VERSION \
+            stick/.cache/t3os-packages.squashfs

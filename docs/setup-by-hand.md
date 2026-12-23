@@ -75,7 +75,9 @@ All settings are at the top of [`stick/build.sh`](../stick/build.sh).
 T3OS_CONFIG=~/.config/t3os/build.env stick/build.sh
 ```
 
-The first time, this downloads about 3 GB. It ends with `built ... (build <id>)`.
+The first time, this downloads about 4 GB: Ubuntu, and the packages that t3os adds. If it
+says that it could not get the packages, the stick still works, and the PC downloads them
+in step 4. It ends with `built ... (build <id>)`.
 Write down the ID.
 
 Plug in the USB drive and find its name:

@@ -17,6 +17,7 @@
 # with a clean environment.
 #   RTC_OFFSET       hardware clock error (default "+400 days", so TLS
 #                    certificates look expired. Try "+7 hours" too)
+#   VM_MEMORY        default 10G. 6G is enough, for a host with less RAM
 #   T3CODE_CHANNEL   default stable, what people get
 #   T3OS_LAYER       the package layer to test (stick/layer.sh), or none. By default a
 #                    release tests its own, and a clone has none
@@ -75,7 +76,7 @@ block_time -I
 
 qemu-img create -q -f qcow2 "$work/disk.qcow2" 256G
 cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/vars.fd"
-qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 6 -m 10G -display none \
+qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 6 -m "${VM_MEMORY:-10G}" -display none \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
   -drive if=pflash,format=raw,file="$work/vars.fd" \
   -drive if=none,id=disk,format=qcow2,discard=unmap,file="$work/disk.qcow2" \

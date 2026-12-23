@@ -9,17 +9,26 @@
 # in the tarball, and each stick and box gets it from there. So the commit must be
 # on origin/main, where people can look it up.
 #
+# It needs the package layer in stick/.cache/, from stick/layer.sh, and stops without
+# it. A release without the layer would still install, but slowly, and nobody would
+# notice. The tarball gets the layer's hash in stick/layer.sha256, so build.sh accepts
+# only the layer that was tested and released with it.
+#
 # Output in stick/.cache/: t3os.tar.gz, t3os.tar.gz.sha256, and VERSION, which the
 # doctor and agents read to learn what the newest release is. The Release workflow
-# runs this.
+# runs this, and publishes them with the layer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "publish: $*" >&2; exit 1; }
 out=stick/.cache/t3os.tar.gz
+layer=t3os-packages.squashfs
 git merge-base --is-ancestor HEAD origin/main || fail "HEAD is not on origin/main. Push it first"
 [[ -z $(git status --porcelain -uno) ]] || echo "publish: uncommitted changes are not in the tarball" >&2
-mkdir -p stick/.cache
-git archive --format=tar --prefix=t3os/ HEAD \
+[[ -s stick/.cache/$layer ]] || fail "no stick/.cache/$layer. Build it with stick/layer.sh first"
+hash=$(cd stick/.cache && shasum -a 256 "$layer")
+# Git gives the added file the date of the commit, like all others. A newer file would
+# look like an edit to build.sh.
+git archive --format=tar --prefix=t3os/ --add-virtual-file="t3os/stick/layer.sha256:$hash"$'\n' HEAD \
   LICENSE README.md CHANGELOG.md UPDATING.md SECURITY.md CONTRIBUTING.md VERSION docs stick setup bin/t3os-doctor | gzip -9n >"$out"
 tar -xzOf "$out" t3os/VERSION | tee stick/.cache/VERSION
 grep -qx "commit=$(git rev-parse HEAD)" stick/.cache/VERSION || fail "the commit is not in VERSION. Check .gitattributes"

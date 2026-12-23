@@ -62,8 +62,9 @@ An agent on the box does that update.
 - `~/t3os/VERSION` has the version and its commit. Compare it with the newest
   release: `curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/VERSION`.
   If yours is older, rename `~/t3os`, download again, and move
-  `stick/.cache/ubuntu-*.iso` into the new `stick/.cache/`. Never unpack over an old
-  folder. Old files can get into the installer.
+  `stick/.cache/ubuntu-*.iso` into the new `stick/.cache/`. Move only that file: each
+  release has its own package layer. Never unpack over an old folder. Old files can get
+  into the installer.
 - If `~/t3os/.git` exists, it is a developer's checkout. Run
   `git -C ~/t3os pull --ff-only`. If that fails, say so in one line and continue.
 
@@ -77,14 +78,16 @@ First check two things, because each one can stop the setup.
 - **Platform.** macOS and Linux work. For Windows, read [Windows](#windows).
   In native Windows, stop after you explain it.
 
-Then start the Ubuntu download in the background:
-`~/t3os/stick/build.sh fetch`. It is 2.9 GB, resumes after a break, and
-checks the checksum. If a tool is missing, it names the tool and stops before
-the download. Install it, or give the user the command when `sudo` asks for a
-password. On a Mac without Homebrew, the user installs it from https://brew.sh
-in Terminal. To reuse a previous download, copy only the original
-Ubuntu ISO into the new `stick/.cache/` before running fetch. It will check
-the file again.
+Then start the downloads in the background:
+`~/t3os/stick/build.sh fetch`. It gets the Ubuntu ISO (2.9 GB) and the package layer of
+this release (1.2 GB). Both resume after a break, and it checks both checksums. With the
+layer, the PC downloads almost no packages at its first start. If only the layer fails,
+run fetch once more. If it fails again, go on without it: the first start then takes
+longer. If a tool is missing, it names the tool and stops before the download. Install
+it, or give the user the command when `sudo` asks for a password. On a Mac without
+Homebrew, the user installs it from https://brew.sh in Terminal. To reuse a previous
+download, copy only the original Ubuntu ISO into the new `stick/.cache/` before running
+fetch. It will check the file again.
 
 Do not wait for the download, and do not write an introduction. Go on with section 3. The
 first message that the user needs is the plan.
@@ -95,7 +98,7 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
 
 - **Optional tools.** `gh` and `tailscale`. The Tailscale app on macOS has its
   command at `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.
-- **Disk space.** About 8 GB free: `df -h ~/t3os`.
+- **Disk space.** About 10 GB free: `df -h ~/t3os`.
 - **Network.** Wi-Fi or Ethernet. The saved Wi-Fi networks: on macOS,
   `networksetup -listpreferredwirelessnetworks <wifi interface>` (find the
   interface with `networksetup -listallhardwareports`). On Linux,
