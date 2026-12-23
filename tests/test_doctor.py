@@ -120,6 +120,13 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(doctor.t3_home(["PATH=/bin", "T3CODE_HOME=/srv/t3"], home), Path("/srv/t3"))
         self.assertEqual(doctor.t3_home(["PATH=/bin", "T3CODE_HOME="], home), home / ".t3")
 
+    def test_another_t3_folder_keeps_its_name_private(self):
+        box = object.__new__(doctor.Box)
+        box.home = Path("/home/octocat")
+        for t3, shown in (("/srv/acme", "$T3CODE_HOME"), ("/home/octocat/acme", "$T3CODE_HOME"), ("/home/octocat/.t3", "~/.t3")):
+            box.t3 = Path(t3)
+            self.assertEqual(box.label(box.t3 / "worktrees"), f"{shown}/worktrees")
+
     def test_worst_ignores_skips(self):
         self.assertEqual(doctor.worst([doctor.SKIP, doctor.OK, doctor.WARN]), doctor.WARN)
         self.assertEqual(doctor.worst([doctor.SKIP]), doctor.SKIP)

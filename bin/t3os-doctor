@@ -205,6 +205,13 @@ class Box:
                 return found
         return None
 
+    def label(self, path: Path) -> str:
+        """A short form of the path. Another T3 Code folder can have a private name."""
+        text = str(path)
+        if self.t3 != self.home / ".t3":
+            text = text.replace(str(self.t3), "$T3CODE_HOME")
+        return text.replace(str(self.home), "~")
+
     def fs(self, path: str) -> Tuple[str, str]:
         """(fstype, mountpoint) that holds path."""
         _, out, _ = run(["findmnt", "-no", "FSTYPE,TARGET", "--target", path])
@@ -998,8 +1005,7 @@ def limits_disk(box: Box) -> Result:
         usage = shutil.disk_usage(path)
         used = 100 - usage.free / usage.total * 100
         highest = max(highest, used)
-        label = str(path).replace(str(box.home), "~")
-        details.append(f"{label} {used:.0f}% used, {gb(usage.free)} free")
+        details.append(f"{box.label(path)} {used:.0f}% used, {gb(usage.free)} free")
     return (FAIL if highest >= 90 else WARN if highest >= 80 else OK), "; ".join(details)
 
 
@@ -1106,7 +1112,7 @@ def limits_reflink(box: Box) -> Result:
     if not worktrees.is_dir():
         worktrees = box.t3
     places = [p for p in (worktrees, box.home / "code", box.home / "Code") if p.is_dir()] or [box.home]
-    found = {str(p).replace(str(box.home), "~"): box.fs(str(p))[0] for p in places}
+    found = {box.label(p): box.fs(str(p))[0] for p in places}
     flat = [f"{p} is {fs}" for p, fs in found.items() if fs not in ("btrfs", "xfs", "zfs")]
     if flat:
         return WARN, ", ".join(flat) + ": every worktree's node_modules is a full copy"
