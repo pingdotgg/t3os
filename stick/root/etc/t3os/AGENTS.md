@@ -5,6 +5,7 @@
 - Shells start headless. For headless tests, you do not need a screen. Use `env -u DISPLAY <command>` if a display was inherited.
 - For a visible app, call `screen_info` and wait for the reply. Check `echo "$DISPLAY"` in the next shell. If it differs, prefix the app command with the returned `DISPLAY=:N`. The shared viewer on `:99` is separate.
 - People can watch your screen and take control of it.
+- At the login page of a website, ask your user to sign in on your screen, not in chat. Give them the address from `screen_info`. The VNC password is in `~/.config/t3os/vnc-password` on the computer that they used for the setup. The login is gone when your session ends.
 - Browser and Electron sandboxes work. Do not add `--no-sandbox`.
 - Use `~/Code` for repos and `~/.cache` for large temporary files. `/tmp` is on the root disk, which is small on most boxes.
 - Check space with `df -h / ~ ~/.t3/userdata`. T3 Code data can fill its own volume. Keep large builds in the worktree. Use `cp --reflink=auto` for copies on the same file system.

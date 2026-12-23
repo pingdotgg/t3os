@@ -53,13 +53,13 @@ GROUPS = {
     "jobs": "supervised long-running work",
     "limits": "disk, memory, and CPU guardrails",
 }
-TOOL_TIERS = {  # a tuple means any one of these names
+TOOL_TIERS = {  # what t3os installs. A tuple means any one of these names
     "core": ["bash", "git", "curl", "jq", "rg", ("fd", "fdfind"), "tmux", "ssh", "timeout",
              "bc", "file", "time", "rsync", "unzip", "zstd", "xz", "sqlite3", "python3",
              "python", "uv", "make", ("cc", "gcc", "clang"), "pkg-config"],
-    "agent": ["node", "corepack", "pnpm", "bun", "gh", "docker", "shellcheck", "hyperfine"],
-    "media": [("magick", "convert"), "identify", "exiftool", "ffmpeg", "pdftotext"],
-    "build": ["go", "cargo", "cmake", "ninja", ("gdb", "lldb")],
+    "agent": ["node", "pnpm", "bun", "gh", "hyperfine"],
+    "media": [("magick", "convert"), "identify", "ffmpeg"],
+    "build": ["go", "cargo"],
 }
 LINUX_BUILD = ["strace", "perf"]
 # Commands an agent runs over plain `ssh host 'cmd'` with no login shell.
@@ -165,6 +165,11 @@ def worst(statuses: List[str]) -> str:
 # --------------------------------------------------------------- probe side
 
 
+def t3_home(service_env: List[str], home: Path) -> Path:
+    """The folder with the data of T3 Code. T3CODE_HOME of its service can name another one."""
+    return next((Path(var[12:]) for var in service_env if var.startswith("T3CODE_HOME=/")), home / ".t3")
+
+
 class Box:
     """What every check needs to know about the box it runs on."""
 
@@ -180,6 +185,9 @@ class Box:
         found = [line[line.find("T3ENV{") + 5:] for line in out.splitlines() if "T3ENV{" in line]
         self.env = json.loads(found[-1]) if found else self.plain  # a login shell's env
         self.path = self.env.get("PATH", "")
+        _, pid, _ = run(["systemctl", "--user", "show", "t3code.service", "-p", "MainPID", "--value"], env=self.env)
+        self.t3_env = read(f"/proc/{pid.strip()}/environ").split("\0") if pid.strip().isdigit() else []
+        self.t3 = t3_home(self.t3_env, self.home)
         try:
             self.claude = json.loads(read(self.home / ".claude/settings.json", "null"))
         except ValueError:
@@ -196,6 +204,13 @@ class Box:
             if found:
                 return found
         return None
+
+    def label(self, path: Path) -> str:
+        """A short form of the path. Another T3 Code folder can have a private name."""
+        text = str(path)
+        if self.t3 != self.home / ".t3":
+            text = text.replace(str(self.t3), "$T3CODE_HOME")
+        return text.replace(str(self.home), "~")
 
     def fs(self, path: str) -> Tuple[str, str]:
         """(fstype, mountpoint) that holds path."""
@@ -527,10 +542,9 @@ def shell_node(box: Box) -> Result:
         ("vite-plus", [h / ".vite-plus/js_runtime", h / ".local/share/vite-plus/js_runtime"]),
         ("brew", [Path("/opt/homebrew/bin/node"), Path("/usr/local/bin/node")]),
         ("system", [Path("/usr/bin/node")])) if any(p.exists() for p in paths)]
-    issues = [] if box.which("corepack") else ["no corepack"]
     if len(sources) > 2:
-        issues.append(f"{len(sources)} Node sources ({', '.join(sources)}), so versions drift")
-    return (WARN if issues else OK), "; ".join([version] + issues)
+        return WARN, f"{version}; {len(sources)} Node sources ({', '.join(sources)}), so versions drift"
+    return OK, version
 
 
 # screen: a screen for agents
@@ -777,9 +791,7 @@ def screen_agent_shell(box: Box) -> Result:
         issues.append("Codex needs BASH_ENV and shell_snapshot off")
     if ":99" in (box.plain.get("DISPLAY"), box.env.get("DISPLAY")):
         issues.append("shell inherits shared :99")
-    _, pid, _ = run(["systemctl", "--user", "show", "t3code.service", "-p", "MainPID", "--value"],
-                    env=box.env)
-    if pid.strip().isdigit() and "DISPLAY=:99" in read(f"/proc/{pid.strip()}/environ").split("\0"):
+    if "DISPLAY=:99" in box.t3_env:
         issues.append("T3 server still has DISPLAY=:99")
     return (WARN, "; ".join(issues)) if issues else (OK, "Claude and Codex hooks configured")
 
@@ -854,7 +866,7 @@ def jobs_t3_local(box: Box) -> Result:
     if not MANIFEST.is_file():
         return SKIP, "no t3os manifest"
     try:
-        state = json.loads(read(box.home / ".t3/userdata/server-runtime.json"))
+        state = json.loads(read(box.t3 / "userdata/server-runtime.json"))
         port = int(state["port"])
     except (ValueError, KeyError, TypeError):
         return FAIL, "no T3 server port recorded. Check t3code.service"
@@ -886,7 +898,7 @@ def jobs_t3_connect_log(box: Box) -> Result:
     if not MANIFEST.is_file():
         return SKIP, "no t3os manifest"
     # 't3 status' only reads setup. 't3 connect status' can trigger recovery.
-    rc, out, _ = run(["t3", "status", "--json"], env=box.env)
+    rc, out, _ = run(["t3", "status", "--json"], env={**box.env, "T3CODE_HOME": str(box.t3)})
     if rc != 0:
         return WARN, "t3 status --json failed"
     try:
@@ -895,7 +907,7 @@ def jobs_t3_connect_log(box: Box) -> Result:
             return SKIP, "T3 Connect off"
     except (ValueError, KeyError, TypeError):
         return WARN, "cannot read T3 Connect settings"
-    log = box.home / ".t3/userdata/logs/boot-service.log"
+    log = box.t3 / "userdata/logs/boot-service.log"
     _, recent, _ = run(["tail", "-c", "1048576", str(log)], timeout=3)
     return connect_log_status(recent)
 
@@ -959,14 +971,14 @@ def jobs_oom(box: Box) -> Result:
 @check("limits", "disk")
 def limits_disk(box: Box) -> Result:
     # On stick installs the system, T3 database and worktrees can fill independently.
-    t3 = box.home / ".t3"
+    t3 = box.t3
     data = t3 / "userdata"
     paths = [box.home, data if data.is_dir() else t3, box.home / "Code"]
     if box.linux and MANIFEST.is_file():
         paths = [Path("/"), *paths, t3 / "worktrees", box.home / ".cache", Path("/tmp"), Path("/work")]
         # A failed nofail mount leaves data on root. Check only mounts that the
         # installer made. Installs before December 17 have /work and its binds.
-        volumes = {"/home", "/var/lib/t3", "/work", str(t3)}
+        volumes = {"/home", "/var/lib/t3", "/work", f"{box.home}/.t3"}
         required = set()
         for line in read("/etc/fstab").splitlines():
             fields = line.split()
@@ -993,8 +1005,7 @@ def limits_disk(box: Box) -> Result:
         usage = shutil.disk_usage(path)
         used = 100 - usage.free / usage.total * 100
         highest = max(highest, used)
-        label = str(path).replace(str(box.home), "~")
-        details.append(f"{label} {used:.0f}% used, {gb(usage.free)} free")
+        details.append(f"{box.label(path)} {used:.0f}% used, {gb(usage.free)} free")
     return (FAIL if highest >= 90 else WARN if highest >= 80 else OK), "; ".join(details)
 
 
@@ -1097,11 +1108,11 @@ def limits_reflink(box: Box) -> Result:
     if not box.linux:
         return OK, "APFS clones"
     # Worktrees and clones matter, not home itself. They can be mounts of their own.
-    worktrees = box.home / ".t3/worktrees"
+    worktrees = box.t3 / "worktrees"
     if not worktrees.is_dir():
-        worktrees = box.home / ".t3"
+        worktrees = box.t3
     places = [p for p in (worktrees, box.home / "code", box.home / "Code") if p.is_dir()] or [box.home]
-    found = {str(p).replace(str(box.home), "~"): box.fs(str(p))[0] for p in places}
+    found = {box.label(p): box.fs(str(p))[0] for p in places}
     flat = [f"{p} is {fs}" for p, fs in found.items() if fs not in ("btrfs", "xfs", "zfs")]
     if flat:
         return WARN, ", ".join(flat) + ": every worktree's node_modules is a full copy"
