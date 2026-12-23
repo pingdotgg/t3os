@@ -72,9 +72,11 @@ jobs:
       # The tarball has no tests/, so they come from the checkout of the same tag.
       - name: Get the release as people do
         if: steps.release.outputs.tag
+        env:
+          TAG: ${{ steps.release.outputs.tag }} # not "latest", which can change while this runs
         run: |
           mv t3os checkout
-          curl -fsSL "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/t3os.tar.gz" | tar xz
+          curl -fsSL "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/t3os.tar.gz" | tar xz
           cp -R checkout/tests t3os/
           t3os/stick/build.sh fetch
           # build.sh can go on without the layer. This test must not, or nobody notices

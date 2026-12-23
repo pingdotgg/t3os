@@ -197,11 +197,13 @@ find /etc/apt/sources.list.d -type f ! -name cdrom.sources -delete
 rm -rf /var/lib/apt/lists/*
 apt-get -qq update
 # It asks for these on every PC. They must be here already, or it takes old ones from the ISO.
-changes=$(apt-get -s install linux-generic openssh-server wpasupplicant grub-pc | grep -E '^(Inst|Remv)' || true)
+plan=$(apt-get -s install linux-generic openssh-server wpasupplicant grub-pc) || fail "the installer could not install its packages"
+changes=$(grep -E '^(Inst|Remv)' <<<"$plan" || true)
 [[ -z $changes ]] || fail "the installer would change packages of the layer: $changes"
 # It asks for these on a PC with UEFI. Only the GRUB for old PCs may go away.
 uefi=(efibootmgr grub-efi-amd64 grub-efi-amd64-signed shim-signed)
-changes=$(apt-get -s install "${uefi[@]}" | grep '^Remv' | grep -vE '^Remv grub-(pc|gfxpayload-lists) ' || true)
+plan=$(apt-get -s install "${uefi[@]}") || fail "GRUB for UEFI from the ISO does not fit the layer"
+changes=$(grep '^Remv' <<<"$plan" | grep -vE '^Remv grub-(pc|gfxpayload-lists) ' || true)
 [[ -z $changes ]] || fail "GRUB for UEFI would remove packages: $changes"
 apt-get -qq -y install "${uefi[@]}" || fail "the installer could not install GRUB for UEFI from the ISO"
 EOS
