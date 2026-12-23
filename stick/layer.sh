@@ -17,7 +17,7 @@
 #                            first boot gets them from their makers
 #   t3os-packages.txt        the packages in it: package, version, source, source version
 #
-# Needs Linux, sudo, squashfs-tools, the tools of build.sh, and about 15 GB of disk.
+# Needs Linux, sudo, squashfs-tools, the tools of build.sh, and about 12 GB of disk.
 # BASE_ISO names an Ubuntu ISO, instead of the one that build.sh downloads.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
