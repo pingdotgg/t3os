@@ -36,11 +36,11 @@ if [[ ${1:-} != --as-root ]]; then
   T3OS_LAYER=none "$here/build.sh" fetch
   iso=$(realpath "${BASE_ISO:-$cache/ubuntu-26.04-live-server-amd64.iso}")
   rm -f "$layer" "$manifest"
-  # The second half runs as root in its own mount namespace. Its mounts exist only there and
+  # The second half runs as root in its own namespaces. Its mounts exist only there and
   # end with it, so this `rm` can never delete files through a mount.
   sudo rm -rf --one-file-system "$work"
   trap 'sudo rm -rf --one-file-system "$work"' EXIT
-  sudo unshare --mount --propagation private --pid --fork --kill-child "$0" --as-root "$iso" "$(id -u):$(id -g)"
+  sudo unshare --mount --propagation private --pid --ipc --uts --fork --kill-child "$0" --as-root "$iso" "$(id -u):$(id -g)"
   echo "layer: $layer is ready: $(stat -c %s "$layer") bytes, $(wc -l <"$manifest") packages"
   exit
 fi
@@ -56,12 +56,28 @@ mount -o loop,ro iso/casper/ubuntu-server-minimal.squashfs lower1
 mount -o loop,ro iso/casper/ubuntu-server-minimal.ubuntu-server.squashfs lower2
 mount -t overlay overlay -o ro,lowerdir=lower2:lower1 base
 
-# Mounts what a chroot in ./root needs. /etc/resolv.conf links into /run. Ubuntu's server has
-# the ISO as a package source, and apt fails when it is not at /cdrom.
+# Mounts what a chroot in ./root needs. Package scripts run in there as root, so they get
+# nothing of this computer that they could change. The one of udev sets the owners of devices,
+# so /dev has only the few that programs need. /etc/resolv.conf links into /run. Ubuntu's
+# server has the ISO as a package source, and apt fails when it is not at /cdrom.
 enter() {
+  local node
   mount -t proc proc root/proc
+  mount --bind root/proc/sys root/proc/sys
+  mount -o remount,bind,ro root/proc/sys
   mount -t sysfs -o ro sysfs root/sys
-  mount --rbind /dev root/dev
+  mount -t tmpfs -o mode=755 tmpfs root/dev
+  for node in "null 1 3" "zero 1 5" "full 1 7" "random 1 8" "urandom 1 9" "tty 5 0"; do
+    # shellcheck disable=SC2086 # name, major and minor number
+    mknod -m 666 root/dev/${node%% *} c ${node#* }
+  done
+  mkdir root/dev/{pts,shm}
+  mount -t devpts -o newinstance,ptmxmode=666,mode=620,gid=5 devpts root/dev/pts
+  ln -s pts/ptmx root/dev/ptmx
+  ln -s /proc/self/fd root/dev/fd
+  ln -s fd/0 root/dev/stdin
+  ln -s fd/1 root/dev/stdout
+  ln -s fd/2 root/dev/stderr
   mount -t tmpfs tmpfs root/run
   mount -t tmpfs tmpfs root/tmp
   mkdir -p root/run/systemd/resolve root/cdrom
