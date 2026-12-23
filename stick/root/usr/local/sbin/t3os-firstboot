@@ -26,47 +26,23 @@ last_line() { tail -n 1 "$state/$1.log" 2>/dev/null | cut -c1-160; }
 # Not in the subshell of a step: its text would be the last line of the step's log.
 trap '((BASH_SUBSHELL)) || status "$current failed, retrying in 20 s: $(last_line "$current")"' ERR
 
-# Runs a step, with its log and its stamp.
-run() {
-  "$1" 2>&1 | tee "$state/$1.log"
-  sync # a power cut must not keep the stamp and lose the work
-  touch "$state/$1.done"
-}
-
 step() {
   current=$1
   if [[ ! -e $state/$1.done ]]; then
     status "$2"
-    run "$1"
+    "$1" 2>&1 | tee "$state/$1.log"
+    sync # a power cut must not keep the stamp and lose the work
+    touch "$state/$1.done"
   fi
   finished+=("${2% (*)}")
 }
 
-# For steps that later steps do not need. They run at the same time, because they mostly
-# wait for downloads. One blocked website must not stop the rest, so a failure counts only
-# at the end. The login screen names the steps that still run.
+# For a step that later steps do not need. One blocked website must not stop the
+# rest, so a failure counts only at the end.
 failed=()
-try_steps() { # STEP "installing WHAT" [STEP "installing WHAT"]...
-  local names=() running=() list pid
-  while (($#)); do
-    if [[ -e $state/$1.done ]]; then
-      finished+=("$2")
-    else
-      run "$1" & # `if run` would turn off `set -e` in the step
-      names[$!]=$1 running[$!]=$2
-    fi
-    shift 2
-  done
-  while ((${#running[@]})); do
-    printf -v list ', %s' "${running[@]#installing }"
-    status "installing ${list:2}"
-    if wait -n -p pid "${!running[@]}"; then
-      finished+=("${running[$pid]}")
-    else
-      failed+=("${names[$pid]}")
-    fi
-    unset "running[$pid]"
-  done
+try_step() {
+  step "$@" & # `if step` would turn off `set -e` in the step
+  if wait $!; then finished+=("${2% (*)}"); else failed+=("$1"); fi
 }
 
 # Use the same tools during setup and in plain SSH commands.
@@ -209,7 +185,7 @@ t3code() {
 
 # Two steps install packages, and Playwright runs plain `apt-get update` and `apt-get
 # install`: they fail when another apt-get holds the lock, and swap the package lists
-# under it. So these two take turns.
+# under it. So these two take turns. The order does not matter.
 one_apt() { (flock 9 && "$@") 9>/run/t3os-firstboot/apt.lock; }
 
 # Give each download one retry. Leave SSH and the desktop usable if it fails.
@@ -282,17 +258,26 @@ step name "setting the hostname"
 current=online
 online
 step record "recording the version"
-try_steps tailscale_join "installing Tailscale"
+try_step tailscale_join "installing Tailscale"
 # A power cut between two parts of systemd breaks the system for good.
 step packages "installing packages (5 to 20 minutes, do not turn the PC off)"
 current=prepare_user
 prepare_user
-try_steps \
-  claude "installing Claude Code" \
-  codex "installing Codex" \
-  t3code "installing T3 Code" \
-  tools "installing dev tools" \
-  desktop "installing the agent screen"
+# The agent screen and the dev tools take the longest, so the dev tools install next to the
+# other steps. Only two at a time: the Codex installer stops a download after 5 minutes,
+# and a slow line must not reach that. The login screen shows the other steps, and then the
+# dev tools if they still run.
+(
+  status() { :; }
+  step tools "installing dev tools (slow)"
+) &
+tools=$!
+try_step desktop "installing the agent screen"
+try_step claude "installing Claude Code"
+try_step codex "installing Codex"
+try_step t3code "installing T3 Code"
+! kill -0 "$tools" 2>/dev/null || status "installing dev tools (slow)"
+if wait "$tools"; then finished+=("installing dev tools"); else failed+=(tools); fi
 # Try the failed steps again for 10 minutes. Then finish without them. Not a number of
 # tries: a firewall that drops packets makes each try minutes long.
 [[ -e $state/retry ]] || touch "$state/retry"

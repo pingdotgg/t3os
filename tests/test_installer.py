@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -290,50 +289,84 @@ class FirstBootTests(unittest.TestCase):
                     "T3OS_HOSTNAME": "", "T3OS_HOSTNAME_PREFIX": "t3os", "T3OS_LOCK_PASSWORD": "0", "PATH": os.environ["PATH"]})
                 self.assertEqual(result.stdout.strip(), host, result.stderr)
 
-    @unittest.skipUnless(sys.platform == "linux", "needs the Bash of the box, not the old one of macOS")
-    def test_steps_run_together_and_a_blocked_website_stops_only_its_own(self):
+    def test_a_blocked_website_stops_only_its_own_step(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         steps = text.split("\nfinished=()", 1)[1].split("\n# Use the same tools", 1)[0]
         script = "set -Eeuo pipefail\nstate=$PWD\nagetty() { :; }\nfinished=()" + \
             steps.replace("/usr/local/lib/t3os/console", ":") + r"""
-until_there() { until [[ -e $1 ]]; do sleep 0.01; done; }
-first() { echo ran >>first.runs; touch first.up; until_there second.up; echo fine; }
-second() { touch second.up; until_there first.up; until_there blocked.end; }
-blocked() {
-  until_there first.done
-  [[ ! -e online ]] || return 0
-  touch blocked.end
-  echo "curl: (6) Could not resolve host: example.com" >&2; false; echo "after the error"
-}
-try_steps first "installing A" blocked "installing B" second "installing C"
+good() { echo fine; }
+blocked() { echo "curl: (6) Could not resolve host: example.com" >&2; false; echo "after the error"; }
+sync() { [[ -e good.done ]] || touch good.synced; }  # before the stamp, for a power cut
+finished=(start)  # the Bash of macOS cannot expand an empty array
+try_step blocked "installing a (slow)"
+try_step good "installing b (slow)"
 echo "finished: ${finished[*]}"
-echo "failed: ${failed[*]-}: $(last_line "${failed[0]-first}")"
-[[ ! -e online ]] || exit 0
-step blocked "installing B (slow)"
+echo "failed: ${failed[*]}: $(last_line "${failed[0]}")"
+step blocked "installing a"
 echo "after the error"
 """
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True)
+            self.assertTrue(Path(tmp, "good.done").exists())
+            self.assertTrue(Path(tmp, "good.synced").exists())
+            self.assertFalse(Path(tmp, "blocked.done").exists())
         reason = "curl: (6) Could not resolve host: example.com"
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("after the error", result.stdout)
+        self.assertIn(f"finished: start installing b\nfailed: blocked: {reason}\n", result.stdout, result.stderr)
+        self.assertTrue(result.stdout.endswith(f"t3os: blocked failed, retrying in 20 s: {reason}\n"), result.stdout)
+
+    def test_the_dev_tools_install_next_to_the_other_steps(self):
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        steps = text.split("\nfinished=()", 1)[1].split("\n# Use the same tools", 1)[0]
+        lanes = "\n(\n  status()" + text.split("\n(\n  status()", 1)[1].split("\n# Try the failed steps", 1)[0]
+        script = "set -Eeuo pipefail\nstate=$PWD\nagetty() { :; }\nfinished=()" + \
+            steps.replace("/usr/local/lib/t3os/console", "show") + r"""
+sync() { :; }
+show() { [[ $1 != *"dev tools"* ]] || touch tools.shown; }
+wait_for() { until [[ -e $1 ]]; do sleep 0.01; done; }
+tools() {
+  echo ran >>tools.runs; touch tools.up; wait_for desktop.up
+  [[ ! -e online ]] || return 0
+  wait_for tools.shown  # after all the others
+  echo blocked; false; echo "after the error"
+}
+desktop() { echo ran >>desktop.runs; touch desktop.up; wait_for tools.up; }
+claude() { [[ -e online ]] || { echo no claude; false; }; }
+codex() { :; }
+t3code() { :; }
+finished=(start)  # the Bash of macOS cannot expand an empty array
+""" + lanes + r"""
+echo "finished: ${finished[*]}"
+echo "failed: ${failed[*]-}"
+"""
         with tempfile.TemporaryDirectory() as tmp:
             def boot():
-                return subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True, timeout=30)
-            result = boot()
-            self.assertEqual({p.name for p in Path(tmp).glob("*.done")}, {"first.done", "second.done"}, result.stderr)
-            self.assertEqual(Path(tmp, "blocked.log").read_text(), reason + "\n")
-            self.assertEqual(Path(tmp, "first.log").read_text(), "fine\n")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertNotIn("after the error", result.stdout)
-            status = [line for line in result.stdout.splitlines() if line.startswith("t3os: ")]
-            self.assertEqual(status[:2], ["t3os: installing A, B, C", "t3os: installing B, C"])
-            self.assertIn(status[2], ("t3os: installing B", "t3os: installing C"))
-            self.assertEqual(status[3:], ["t3os: installing B (slow)", f"t3os: blocked failed, retrying in 20 s: {reason}"])
-            self.assertIn(f"finished: installing A installing C\nfailed: blocked: {reason}\n", result.stdout)
-            # The next try runs only the step that failed.
+                result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                lines = result.stdout.splitlines()
+                return [line for line in lines if line.startswith("t3os: ")], lines[-2:]
+            screen, end = boot()
+            self.assertEqual(screen, [f"t3os: installing {what}" for what in (
+                "the agent screen", "Claude Code", "Codex", "T3 Code", "dev tools (slow)")])
+            self.assertEqual(end, ["finished: start installing the agent screen installing Codex installing T3 Code",
+                                   "failed: claude tools"])
+            self.assertEqual(Path(tmp, "tools.log").read_text(), "blocked\n")
+            self.assertFalse(Path(tmp, "tools.done").exists())
+            # The next try runs only the two steps that failed.
             Path(tmp, "online").touch()
-            result = boot()
-            self.assertEqual((result.returncode, result.stdout), (
-                0, "t3os: installing B\nfinished: installing A installing C installing B\nfailed: : fine\n"), result.stderr)
-            self.assertEqual(Path(tmp, "first.runs").read_text(), "ran\n")
-            self.assertTrue(Path(tmp, "blocked.done").exists())
+            screen, end = boot()
+            self.assertEqual(screen[0], "t3os: installing Claude Code")
+            self.assertEqual(end, ["finished: start installing the agent screen installing Claude Code installing Codex "
+                                   "installing T3 Code installing dev tools", "failed: "])
+            self.assertEqual(Path(tmp, "tools.runs").read_text(), "ran\nran\n")
+            self.assertEqual(Path(tmp, "desktop.runs").read_text(), "ran\n")
+
+    def test_the_installers_stay_in_the_service(self):
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        code = re.sub(r"^\s*#.*$", "", text, flags=re.M)
+        self.assertIn("runuser -u", code)
+        self.assertNotRegex(code, r"runuser (-l|--login|-) ")
 
     @unittest.skipUnless(shutil.which("flock"), "needs flock")
     def test_two_steps_never_use_apt_at_the_same_time(self):

@@ -107,7 +107,7 @@ class DesktopTests(unittest.TestCase):
             ("45", "SETTING UP: STEP 3 OF 10"), ("43", "NO INTERNET YET"), ("43", "A STEP FAILED. IT TRIES AGAIN BY ITSELF"),
             ("43", "NO NETWORK CARD FOUND"), ("43", "READY, BUT SOMETHING IS MISSING")])
         firstboot = (ROOT / "usr/local/sbin/t3os-firstboot").read_text()
-        self.assertEqual(len(re.findall(r"^(?:step |try_steps |  )\w+ \"[a-z]+ing ", firstboot, re.M)), 10)  # `steps` in the script
+        self.assertEqual(len(re.findall(r"^ *(?:try_)?step \w+ \"", firstboot, re.M)), 10)  # `steps` in the script
         # The console font of the box has these two and no half blocks.
         self.assertEqual({c for c in issue if ord(c) > 126}, {"█", "■"})
 
