@@ -16,7 +16,7 @@ This page is the reference for people who want to know or change how it works.
 4. Ubuntu's own installer runs without network, with `autoinstall.yaml`. Then
    `late.sh` copies `root/` into the new system.
 5. At the first start, `t3os-firstboot` sets up storage, the name, Tailscale,
-   newer packages, agents, dev tools and the agent screens. It restarts the PC once.
+   packages, agents, dev tools and the agent screens. It restarts the PC once.
 6. `desktop.sh` and `github.sh` finish the setup over SSH.
 
 ## Before you build
@@ -251,9 +251,9 @@ The main files in `root/`:
 | File | Does |
 |---|---|
 | `usr/local/sbin/t3os-firstboot` | All steps of the first start. Each step leaves a stamp in `/var/lib/t3os`, so a retry skips finished steps. A blocked website does not stop the other steps |
-| `usr/local/lib/t3os/packages.sh` | The names of the packages, for first boot and `layer.sh` |
 | `usr/local/lib/t3os/storage.sh` | Swap, T3 Code data and `/home` |
 | `usr/local/lib/t3os/clock.py` | Corrects a wrong clock |
+| `usr/local/lib/t3os/packages.sh` | The names of the packages, for first boot and `layer.sh` |
 | `usr/local/lib/t3os/release` | Prints the version, such as `Alpha Release 0.0.1 (a9ff2c4)`, from the history |
 | `usr/local/bin/t3os` | [The command for agents](../docs/daily-use.md#the-t3os-command): facts, guidance, reports and the record of updates. The topics of `t3os guide` are in `docs/guide.txt` |
 | `usr/local/bin/t3os-space` | The daemon for agent screens |
