@@ -91,8 +91,11 @@ def watch(vnc_port: int) -> None:
     the password is wrong. Do not try again then: after a few failures Xvnc also refuses
     real viewers, because `tailscale serve` connects from this address too."""
     with open(f"{HOME}/.config/t3os/vncpasswd", "rb") as f:
-        # vncpasswd hides the password with this fixed key.
-        password = des(bytes([23, 82, 107, 6, 35, 78, 88, 7]), f.read(8), encrypt=False)
+        hidden = f.read(8)
+    if len(hidden) < 8:  # the setup is writing it right now
+        raise OSError("the VNC password is not there yet")
+    # vncpasswd hides the password with this fixed key.
+    password = des(bytes([23, 82, 107, 6, 35, 78, 88, 7]), hidden, encrypt=False)
     with socket.create_connection(("127.0.0.1", vnc_port)) as conn, conn.makefile("rb") as server:
         def read(size: int) -> bytes:
             data = server.read(size)

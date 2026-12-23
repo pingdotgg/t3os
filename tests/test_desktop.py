@@ -174,7 +174,8 @@ class SilentViewerTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         config = Path(tmp.name, ".config/t3os")
         config.mkdir(parents=True)
-        (config / "vncpasswd").write_bytes(bytes.fromhex("dbd83cfd727a1458"))  # vncpasswd -f <<<password
+        self.password = config / "vncpasswd"
+        self.password.write_bytes(bytes.fromhex("dbd83cfd727a1458"))  # vncpasswd -f <<<password
         self.server = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(self.server.close)
         self.server.settimeout(10)
@@ -222,8 +223,13 @@ class SilentViewerTests(unittest.TestCase):
         self.assertFalse(viewer.is_alive())
         self.assertIn("wrong VNC password", err.getvalue())
 
-    def test_it_comes_back_when_the_main_screen_restarts(self):
-        self.start(forever=True)
+    def test_it_waits_for_the_password_and_comes_back_when_the_main_screen_restarts(self):
+        hidden = self.password.read_bytes()
+        self.password.write_bytes(b"")  # as the setup leaves it for a moment
+        viewer = self.start(forever=True)
+        viewer.join(0.2)
+        self.assertTrue(viewer.is_alive())
+        self.password.write_bytes(hidden)
         for _ in range(2):
             self.log_in(0).close()
 
