@@ -134,6 +134,8 @@ most 6 GB of memory and 1 GB of swap for each screen.
   one uses about 15 MB.
 - The main screen is `:99`, on VNC port 5999. Screen N is `:100+N`, on VNC port
   5910+N. `tailscale serve` shares the ports on your tailnet.
+- `t3os-spaced` keeps a silent viewer on each screen. With no viewer, Xvnc shows one
+  frame a second, and apps that wait for each frame look frozen.
 
 `t3os-space list` shows the open screens.
 

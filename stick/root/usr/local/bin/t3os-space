@@ -21,7 +21,10 @@ session's shell commands use its screen.
   t3os-space hold        create a space and keep it until Ctrl+C (testing)
 """
 
+import contextlib
+import ctypes
 import glob
+import itertools
 import json
 import os
 import re
@@ -39,6 +42,7 @@ DIR = "/tmp/t3os-spaces"
 SOCK = f"{DIR}/ctl.sock"
 BY_KEY = f"{DIR}/by-key"
 AGENTS = {"claude", "codex"}  # never stopped by a sweep
+MAIN_PORT = 5999  # the main screen, :99
 HOME = os.path.expanduser("~")
 MAX = 40
 
@@ -58,6 +62,71 @@ def in_space(n: int, *argv: str, cwd: str | None = None, unit: str | None = None
                     f"--slice=t3os-space-{n}.slice", "-E", f"DISPLAY={display(n)}",
                     *([f"--working-directory={cwd}"] if cwd else []), *([f"--unit={unit}"] if unit else []),
                     "--", *argv], check=True)
+
+
+def des(key: bytes, data: bytes, encrypt: bool) -> bytes:
+    """DES as VNC passwords use it, with the bits of each key byte reversed. OpenSSL has
+    plain DES only in its legacy provider. Triple DES with one key is the same."""
+    crypto = ctypes.CDLL("libcrypto.so.3")
+    crypto.EVP_CIPHER_CTX_new.restype = crypto.EVP_des_ede3_ecb.restype = ctypes.c_void_p
+    context = ctypes.c_void_p(crypto.EVP_CIPHER_CTX_new())
+    cipher = ctypes.c_void_p(crypto.EVP_des_ede3_ecb())
+    key = bytes(int(f"{byte:08b}"[::-1], 2) for byte in key) * 3
+    out, size = ctypes.create_string_buffer(len(data) + 8), ctypes.c_int()
+    try:
+        if not (crypto.EVP_CipherInit_ex(context, cipher, None, key, None, int(encrypt))
+                and crypto.EVP_CIPHER_CTX_set_padding(context, 0)
+                and crypto.EVP_CipherUpdate(context, out, ctypes.byref(size), data, len(data))):
+            raise ValueError("OpenSSL cannot do DES")
+    finally:
+        crypto.EVP_CIPHER_CTX_free(context)
+    return out.raw[:size.value]
+
+
+def watch(vnc_port: int) -> None:
+    """Stays connected to a screen until its X server stops, and never asks for a picture.
+
+    With no viewer, Xvnc runs its frame clock at 1 FPS, so an app that waits for each
+    frame looks frozen (TigerVNC 1.15, VNCServerST::handleTimeout). Raises ValueError if
+    the password is wrong. Do not try again then: after a few failures Xvnc also refuses
+    real viewers, because `tailscale serve` connects from this address too."""
+    with open(f"{HOME}/.config/t3os/vncpasswd", "rb") as f:
+        # vncpasswd hides the password with this fixed key.
+        password = des(bytes([23, 82, 107, 6, 35, 78, 88, 7]), f.read(8), encrypt=False)
+    with socket.create_connection(("127.0.0.1", vnc_port)) as conn, conn.makefile("rb") as server:
+        def read(size: int) -> bytes:
+            data = server.read(size)
+            if len(data) < size:
+                raise ConnectionError("the X server closed the connection")
+            return data
+        read(12)
+        conn.sendall(b"RFB 003.008\n")
+        read(read(1)[0])  # the security types. t3os turns on only VncAuth, which is 2.
+        conn.sendall(b"\x02")
+        conn.sendall(des(password, read(16), encrypt=True))
+        if any(read(4)):
+            raise ValueError(f"wrong VNC password for port {vnc_port}")
+        conn.sendall(b"\x01")  # share the screen with other viewers
+        with contextlib.suppress(ConnectionError):
+            while conn.recv(65536):
+                pass
+
+
+def keep_awake(vnc_port: int, forever: bool = False) -> None:
+    """Watches a screen until its X server stops. With `forever`, also after a restart."""
+    for tries in itertools.count():
+        try:
+            watch(vnc_port)
+            if not forever:
+                return
+        except OSError as e:  # the X server is not ready, or there is no password yet
+            if not forever and tries == 20:
+                print(f"port {vnc_port}: {e}, so this screen is slow with no viewer", file=sys.stderr, flush=True)
+                return
+        except ValueError as e:
+            print(f"{e}, so this screen is slow with no viewer", file=sys.stderr, flush=True)
+            return
+        time.sleep(5 if forever else 0.5)
 
 
 def stat(pid: int) -> tuple[int, str]:
@@ -181,6 +250,7 @@ class Spaces:
             if os.path.exists(f"/tmp/.X11-unix/X{100 + n}"):
                 break
             time.sleep(0.1)
+        threading.Thread(target=keep_awake, args=(port(n),), daemon=True).start()
         in_space(n, "openbox", "--config-file", "/etc/xdg/t3os/openbox-rc.xml")
         in_space(n, "/usr/local/lib/t3os/panel", "agent")
         subprocess.run(["tailscale", "serve", "--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}"],
@@ -257,6 +327,7 @@ def daemon() -> None:
     shutil.rmtree(f"{HOME}/.cache/t3os/spaces", ignore_errors=True)  # their Chrome profiles
     if os.path.exists(SOCK):
         os.remove(SOCK)
+    threading.Thread(target=keep_awake, args=(MAIN_PORT, True), daemon=True).start()
     with Server(SOCK, Session) as server:
         os.chmod(SOCK, 0o600)
         server.serve_forever()

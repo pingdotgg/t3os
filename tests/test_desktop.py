@@ -5,13 +5,15 @@ import importlib.machinery
 import importlib.util
 import io
 import re
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import xml.etree.ElementTree as ET
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -124,7 +126,7 @@ class SpaceDaemonTests(unittest.TestCase):
         self.by_key = self.home / "by-key"
         mocks = mock.patch.multiple(space, DIR=tmp.name, SOCK=f"{tmp.name}/ctl.sock", BY_KEY=str(self.by_key),
                                     HOME=tmp.name, sweep=mock.DEFAULT, in_space=mock.DEFAULT, subprocess=mock.DEFAULT,
-                                    time=mock.DEFAULT)
+                                    time=mock.DEFAULT, keep_awake=mock.DEFAULT)
         self.mocks = mocks.start()
         self.addCleanup(mocks.stop)
 
@@ -157,6 +159,73 @@ class SpaceDaemonTests(unittest.TestCase):
         self.mocks["sweep"].assert_called_once_with(3, "session")
         self.assertEqual(list(self.by_key.iterdir()), [])
         self.assertFalse(chrome.exists())
+
+
+@unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
+class SilentViewerTests(unittest.TestCase):
+    """The viewer that keeps a screen at full speed, against a small VNC server."""
+
+    CHALLENGE = b"0123456789abcdef"
+    ANSWER = bytes.fromhex("5645abeb5f1e6475e8feb11beb66ea19")  # for the password "password", from openssl
+
+    def setUp(self):
+        self.space = load_space()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        config = Path(tmp.name, ".config/t3os")
+        config.mkdir(parents=True)
+        (config / "vncpasswd").write_bytes(bytes.fromhex("dbd83cfd727a1458"))  # vncpasswd -f <<<password
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(self.server.close)
+        self.server.settimeout(10)
+        for patch in (mock.patch.object(self.space, "HOME", tmp.name), mock.patch.object(self.space.time, "sleep")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def start(self, **options):
+        port = self.server.getsockname()[1]
+        viewer = threading.Thread(target=self.space.keep_awake, args=(port,), kwargs=options, daemon=True)
+        viewer.start()
+        return viewer
+
+    def log_in(self, result):
+        conn = self.server.accept()[0]
+        self.addCleanup(conn.close)
+        conn.settimeout(10)
+        conn.sendall(b"RFB 003.008\n")
+        self.assertEqual(conn.recv(12), b"RFB 003.008\n")
+        conn.sendall(b"\x01\x02")
+        self.assertEqual(conn.recv(1), b"\x02")
+        conn.sendall(self.CHALLENGE)
+        self.assertEqual(conn.recv(16), self.ANSWER)
+        conn.sendall(result.to_bytes(4, "big"))
+        return conn
+
+    def test_it_logs_in_shares_the_screen_and_never_asks_for_a_picture(self):
+        viewer = self.start()
+        conn = self.log_in(0)
+        self.assertEqual(conn.recv(1), b"\x01")
+        conn.sendall(bytes(24) + b"\x02")  # the size and name of the screen, then a bell
+        conn.settimeout(0.3)
+        with self.assertRaises(TimeoutError):
+            conn.recv(1)
+        conn.close()
+        viewer.join(10)
+        self.assertFalse(viewer.is_alive())
+
+    def test_it_does_not_try_a_wrong_password_again(self):
+        # Xvnc would block this address after a few tries, and real viewers with it.
+        with redirect_stderr(io.StringIO()) as err:
+            viewer = self.start(forever=True)
+            self.log_in(1)
+            viewer.join(10)
+        self.assertFalse(viewer.is_alive())
+        self.assertIn("wrong VNC password", err.getvalue())
+
+    def test_it_comes_back_when_the_main_screen_restarts(self):
+        self.start(forever=True)
+        for _ in range(2):
+            self.log_in(0).close()
 
 
 if __name__ == "__main__":

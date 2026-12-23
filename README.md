@@ -96,7 +96,7 @@ No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a
 
 ## Status and limits
 
-**This is Alpha Release 0.0.1.** It is early, and things will break.
+**This is Alpha Release 0.0.2.** It is early, and things will break.
 
 Checked on 2026-12-21.
 
@@ -213,14 +213,6 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   To turn it on again, delete that link in `disable/` and run
   `sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict`.
 - **Open:** t3os does not turn it off by itself.
-
-### An app freezes on an agent's screen
-
-- **You see:** a window stops soon after the app starts, and only killing the app helps.
-- **Do:** start the app with `vblank_mode=0 <command>`. It then does not wait for the screen
-  to confirm each picture.
-- **Open:** we do not know the cause, and we have not seen it ourselves. An early tester had
-  it with the Ardia browser on two PCs with Intel UHD 630 graphics. Chrome was fine.
 
 ### The PC stays off after a power cut
 
