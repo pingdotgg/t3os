@@ -9,12 +9,28 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _path = Path(__file__).resolve().parent.parent / "bin/t3os-doctor"
 _loader = importlib.machinery.SourceFileLoader("t3os_doctor", str(_path))
 _spec = importlib.util.spec_from_loader("t3os_doctor", _loader)
 doctor = importlib.util.module_from_spec(_spec)
 _loader.exec_module(doctor)
+
+
+class OrphanTests(unittest.TestCase):
+    def test_a_service_of_its_own_is_not_an_orphan(self):
+        units = {"11": "app.slice/run-u5.service", "12": "app.slice/t3code.service", "13": "session-4.scope"}
+        rows = ["10 1 9-00:00:00 /usr/lib/systemd/systemd --user", *(f"{pid} 10 2-00:00:00 node vite" for pid in units)]
+
+        def orphans(*pids):
+            cgroups = {f"/proc/{pid}/cgroup": f"0::/user.slice/{units[pid]}\n" for pid in pids}
+            text = "\n".join([rows[0], *(row for row in rows[1:] if row.split()[0] in pids)])
+            with mock.patch.object(doctor, "run", return_value=(0, text, "")), \
+                    mock.patch.object(doctor, "read", side_effect=lambda path: cgroups[path]):
+                return doctor.jobs_orphans(None)
+        self.assertEqual(orphans("11")[0], doctor.OK)
+        self.assertEqual(orphans("11", "12", "13"), (doctor.WARN, "2 orphan dev servers, oldest 2 days"))
 
 
 class ParserTests(unittest.TestCase):

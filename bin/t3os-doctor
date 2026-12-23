@@ -928,6 +928,13 @@ def jobs_runner(box: Box) -> Result:
     return WARN, "no `t3os run`: agents start servers with nohup or &, which leak or die"
 
 
+def own_service(pid: str) -> bool:
+    """If the process runs in a service of its own, which `systemd-run --user` makes. What
+    an agent leaks stays in a scope, or in the service of T3 Code."""
+    unit = read(f"/proc/{pid}/cgroup").strip().rsplit("/", 1)[-1]
+    return unit.endswith(".service") and unit != "t3code.service"
+
+
 @check("jobs", "orphans")
 def jobs_orphans(box: Box) -> Result:
     rows = run(["ps", "-eo", "pid=,ppid=,etime=,args="])[1].splitlines()
@@ -938,7 +945,8 @@ def jobs_orphans(box: Box) -> Result:
             procs[parts[0]] = parts
     daemons = {pid for pid, p in procs.items() if re.search(r"(^|/)(systemd|launchd)( |$)", p[3])}
     orphans = [p for p in procs.values() if DEV_SERVER.search(p[3])
-               and (p[1] == "1" or p[1] in daemons) and parse_etime(p[2]) > 86400]
+               and (p[1] == "1" or p[1] in daemons) and parse_etime(p[2]) > 86400
+               and not own_service(p[0])]
     if not orphans:
         return OK, "no dev servers older than a day without a parent"
     oldest = max(parse_etime(p[2]) for p in orphans) // 86400
