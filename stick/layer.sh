@@ -81,6 +81,7 @@ enter() {
   mount -t tmpfs tmpfs root/run
   mount -t tmpfs tmpfs root/tmp
   mkdir -p root/run/systemd/resolve root/cdrom
+  mkdir -m 1777 root/run/lock # /var/lock links here. dpkg makes a folder of a link to nothing
   cp /etc/resolv.conf root/run/systemd/resolve/stub-resolv.conf
   mount --bind iso root/cdrom
   cp "$here/root/usr/local/lib/t3os/packages.sh" root/run/
@@ -125,9 +126,11 @@ EOS
 umount -R root
 
 # Leave out what apt and the package scripts made here. Where Ubuntu's layers have such a file,
-# theirs shows again. late.sh copies the files of root/.
+# theirs shows again. late.sh copies the files of root/. First boot adds the package sources of
+# GitHub and Tailscale with the keys of that day. With an old key here, apt would fail before.
 rm -rf --one-file-system upper/{root,var/lib/apt/lists,var/cache/apt} upper/boot/initrd.img-* \
-  upper/etc/{machine-id,ssh/ssh_host_*} upper/usr/sbin/policy-rc.d
+  upper/etc/{machine-id,ssh/ssh_host_*} upper/usr/sbin/policy-rc.d \
+  upper/etc/apt/{keyrings,sources.list.d/github-cli.list,sources.list.d/tailscale.list}
 for file in "$here"/root/etc/apt/{sources.list.d,preferences.d}/*; do
   rm -f "upper/etc/apt/${file#"$here/root/etc/apt/"}"
 done
@@ -172,6 +175,10 @@ comm -13 <(dpkg-query --admindir=base/var/lib/dpkg -W -f "$query" | sort) \
   <(dpkg-query --admindir=root/var/lib/dpkg -W -f "$query" | sort) >packages.txt
 
 # A bad layer must fail here, not on a PC.
+diff -r base/etc/apt/sources.list.d root/etc/apt/sources.list.d || fail "there are package sources that are not Ubuntu's"
+while IFS= read -r link; do
+  [[ -L root/$link || ! -d root/$link ]] || fail "/$link is a folder. In Ubuntu it is a link"
+done < <(cd base && find . -type l -printf '%P\n')
 secrets=$(grep -rlE -e '^-----BEGIN [A-Z ]*PRIVATE KEY' upper/etc upper/var || true)
 [[ -z $secrets ]] || fail "there are private keys: $secrets"
 enter

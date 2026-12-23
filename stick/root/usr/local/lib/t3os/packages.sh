@@ -22,7 +22,7 @@ kernel_package=linux-image-generic-hwe-26.04-edge
 # The agent screen.
 screen_packages=(tigervnc-standalone-server tigervnc-tools tigervnc-viewer openbox tint2 feh xterm
   xdotool x11-utils x11-xserver-utils dbus-x11 at-spi2-core python3-pyatspi
-  fonts-noto-core fonts-noto-mono fonts-liberation2 mesa-utils vulkan-tools)
+  fonts-noto-core fonts-noto-mono fonts-liberation2 fonts-dejavu-core fonts-dejavu-mono mesa-utils vulkan-tools)
 
 # Build packages for Electron apps such as the T3 Code desktop app
 # (its docs/operations/development.md): Rust, libsecret headers, pkg-config.

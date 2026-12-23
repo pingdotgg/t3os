@@ -58,7 +58,7 @@ class LayerTests(unittest.TestCase):
         self.file = self.cache / "t3os-packages.squashfs"
 
     def release(self):
-        (self.stick / "layer.sha256").write_text(f"{hashlib.sha256(LAYER).hexdigest()}  t3os-packages.squashfs\n")
+        (self.stick / "layer.sha256").write_text(f"{hashlib.sha256(LAYER).hexdigest()}  t3os-packages.squashfs")  # no newline
 
     def build(self, *args, **env):
         return subprocess.run([self.stick / "build.sh", *args], capture_output=True, text=True, env={
@@ -174,7 +174,10 @@ class LayerTests(unittest.TestCase):
         self.assertEqual(self.urls(), [])
 
     def test_bad_input_stops_the_build(self):
-        self.assertIn("there is no file /missing", self.build(T3OS_LAYER="/missing").stderr)
+        for path in ("/missing", str(self.tmp)):
+            self.assertIn(f"there is no file {path}", self.build(T3OS_LAYER=path).stderr)
+        (self.stick / "layer.sha256").write_text("no newline")
+        self.assertIn("no SHA-256", self.build("fetch").stderr)
         (self.tmp / "sources").write_text("sources: []\n")
         result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"))
         self.assertNotEqual(result.returncode, 0)

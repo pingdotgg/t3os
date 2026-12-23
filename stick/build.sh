@@ -127,12 +127,12 @@ fetch_layer() {
   local hash file=$cache/t3os-packages.squashfs
   if [[ -n ${T3OS_LAYER:-} ]]; then
     [[ $T3OS_LAYER != none ]] || return 0
-    [[ -s $T3OS_LAYER ]] || fail "T3OS_LAYER: there is no file $T3OS_LAYER"
+    [[ -f $T3OS_LAYER && -s $T3OS_LAYER ]] || fail "T3OS_LAYER: there is no file $T3OS_LAYER"
     layer=$T3OS_LAYER
     return
   fi
   [[ -s $here/layer.sha256 && -z ${BASE_ISO:-} ]] || return 0
-  read -r hash _ <"$here/layer.sha256"
+  read -r hash _ <"$here/layer.sha256" || true # it fails on a file without a final newline
   [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail "no SHA-256 in $here/layer.sha256"
   if [[ ! -s $file ]] || ! echo "$hash  $file" | check_sha 256 >/dev/null 2>&1; then
     echo "build: downloading the package layer (about 1.2 GB)"
