@@ -235,9 +235,11 @@ EOF
 }
 
 # apt's daily jobs can hold the package lock for minutes on a fresh box.
-# Mask them until the restart at the end: an update of apt starts stopped timers again, and
-# after a clock correction they can be overdue.
-systemctl mask --runtime --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service || true
+# Stop them, then mask them until the restart at the end: an update of apt starts stopped
+# timers again, and after a clock correction they can be overdue. Not mask --now: it forgets
+# the unit's stop settings first, and then kills dpkg in the middle of an install.
+systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service || true
+systemctl mask --runtime apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service || true
 # Linux keeps new files in memory for up to 30 seconds. A power cut then left files of
 # package scripts empty, such as the list of certificates. Until the restart at the end,
 # write them within 2 seconds.
@@ -268,6 +270,9 @@ if ((${#failed[@]})) && [[ -z $(find "$state/retry" -mmin +10) ]]; then
   exit 1
 fi
 rm "$state/retry"
+# Timers that started before the clock was corrected can have a last run in the future.
+# systemd ignores that, and then does not catch up on a run that the PC missed.
+find /var/lib/systemd/timers -name 'stamp-*' -newermt now -exec touch {} + || true
 touch "$state/done"
 finished=()
 # The packages of first boot take about 2 GB of the root volume.
