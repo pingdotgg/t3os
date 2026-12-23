@@ -214,6 +214,14 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   `sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict`.
 - **Open:** t3os does not turn it off by itself.
 
+### An app freezes on an agent's screen
+
+- **You see:** a window stops soon after the app starts, and only killing the app helps.
+- **Do:** start the app with `vblank_mode=0 <command>`. It then does not wait for the screen
+  to confirm each picture.
+- **Open:** we do not know the cause, and we have not seen it ourselves. An early tester had
+  it with the Ardia browser on two PCs with Intel UHD 630 graphics. Chrome was fine.
+
 ### The PC stays off after a power cut
 
 - **You see:** the power is back, and the PC is not.
@@ -291,12 +299,8 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
 
 ### The doctor prints warnings on a healthy PC
 
-These `WARN` lines are normal. There is nothing to do. Look at each line with `FAIL`.
-
-| Line | Meaning |
-|---|---|
-| `sandbox.harness` | Claude Code and Codex ask for permission when you start them over SSH. In T3 Code you choose this for each thread. |
-| `tools.agent`, `tools.media`, `tools.build`, `shell.node` | Extra tools that are not there, such as Docker or CMake. An agent can install them. |
+A `WARN` for `sandbox.harness` is normal. Claude Code and Codex ask for permission when you
+start them over SSH. In T3 Code you choose this for each thread. Look at all other lines.
 
 ### Use Linux 7.0 instead of 7.3
 

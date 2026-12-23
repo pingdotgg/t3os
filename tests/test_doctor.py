@@ -115,6 +115,11 @@ class ParserTests(unittest.TestCase):
                                  capture_output=True, text=True, check=True).stdout
             self.assertEqual(out.splitlines(), ["box box box: on box. Next, attic-pc-2 and [redacted]"] * 2, seed)
 
+    def test_t3_home_follows_the_service(self):
+        home = Path("/home/octocat")
+        self.assertEqual(doctor.t3_home(["PATH=/bin", "T3CODE_HOME=/srv/t3"], home), Path("/srv/t3"))
+        self.assertEqual(doctor.t3_home(["PATH=/bin", "T3CODE_HOME="], home), home / ".t3")
+
     def test_worst_ignores_skips(self):
         self.assertEqual(doctor.worst([doctor.SKIP, doctor.OK, doctor.WARN]), doctor.WARN)
         self.assertEqual(doctor.worst([doctor.SKIP]), doctor.SKIP)
