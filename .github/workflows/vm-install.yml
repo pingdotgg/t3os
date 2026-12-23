@@ -53,6 +53,7 @@ jobs:
       - name: KVM and packages
         run: |
           [[ -e /dev/kvm ]] || { echo "::error::this runner has no /dev/kvm, run the job again"; exit 1; }
+          sudo chmod 666 /dev/kvm
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools
       # The runner has 13 GB free, and no second disk. The install alone needs about 20.
@@ -84,10 +85,7 @@ jobs:
       - name: Install and check
         env:
           VM_MEMORY: 6G # the runner of a private repo has 8 GB
-        run: |
-          # Not earlier: the packages of the layer build set the mode of /dev/kvm again.
-          sudo chmod 666 /dev/kvm
-          t3os/tests/vm-install.sh
+        run: t3os/tests/vm-install.sh
       # For the publish job of release.yml, which compares the hash.
       - name: Keep the tested layer
         if: github.workflow == 'Release'
