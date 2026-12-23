@@ -4,6 +4,7 @@
 # the setup prompt, and then the package layer through build.sh. This is the
 # one job that notices when something outside this repo breaks: the Ubuntu ISO
 # name, the 26.10 kernel source, or an install script at another company.
+# Without a release, or while this repo is private, it tests main.
 #
 # Any other commit has no layer yet, so the job builds one with stick/layer.sh and
 # installs with it. A release does the same, and publishes the layer that passed here.
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag or commit to install. Empty is the newest release.
+        description: Branch, tag or commit to install. Empty is the newest release, or main without one.
   workflow_call: # release.yml, for the commit it releases
     inputs:
       ref:
@@ -44,6 +45,12 @@ jobs:
         run: |
           tag=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isLatest --jq '.[] | select(.isLatest).tagName')
           [[ -n $tag ]] || echo "::notice::there is no release yet, so this tests $GITHUB_REF_NAME"
+          # From the API, because GitHub does not promise this field for a schedule.
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          if [[ -n $tag && $private == true ]]; then
+            echo "::warning::this repo is private, so nobody can download $tag without a login. This tests $GITHUB_REF_NAME and NOT the release"
+            tag=
+          fi
           echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,7 +93,8 @@ jobs:
         env:
           VM_MEMORY: 6G # the runner of a private repo has 8 GB
         run: t3os/tests/vm-install.sh
-      # For the publish job of release.yml, which compares the hash.
+      # For the publish job of release.yml, which compares the hash. 7 days, because
+      # "Re-run failed jobs" does not run this job again.
       - name: Keep the tested layer
         if: github.workflow == 'Release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -95,7 +103,16 @@ jobs:
           archive: false
           include-hidden-files: true # .cache
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
+      - name: Keep the list of its packages
+        if: github.workflow == 'Release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: t3os/stick/.cache/t3os-packages.txt
+          archive: false
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
       # Not the whole folder: it also holds the ISO and the test keys.
       - name: Keep the logs
         if: always()
@@ -112,7 +129,8 @@ jobs:
   # One open issue at a time, so a week of failures is one thread.
   report:
     needs: install
-    if: failure() && github.event_name == 'schedule'
+    # Not failure(): a job that runs out of time counts as cancelled.
+    if: always() && needs.install.result != 'success' && github.event_name == 'schedule'
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -128,5 +146,5 @@ jobs:
           if [[ -n $open ]]; then
             gh issue comment "$open" --body "It failed again: $RUN"
           else
-            gh issue create --title "$title" --body "New installs of the newest release are broken, or a download failed. Log: $RUN"
+            gh issue create --title "$title" --body "The test installs the newest release, or main when people cannot download one yet. The install is broken, a download failed, or it ran out of time. Log: $RUN"
           fi

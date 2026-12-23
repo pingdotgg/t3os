@@ -5,7 +5,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 STICK = Path(__file__).resolve().parents[1] / "stick"
@@ -50,7 +52,7 @@ class LayerTests(unittest.TestCase):
         (self.tmp / "sources").write_text(SOURCES)
         (self.tmp / "id.pub").write_text("ssh-ed25519 AAAA test\n")
         (self.tmp / "path").mkdir()
-        for name, text in {"curl": CURL, "xorriso": XORRISO}.items():
+        for name, text in {"curl": CURL, "xorriso": XORRISO, "sleep": "#!/bin/sh\n"}.items():
             (self.tmp / "path" / name).write_text(text)
             (self.tmp / "path" / name).chmod(0o755)
         self.file = self.cache / "t3os-packages.squashfs"
@@ -92,6 +94,62 @@ class LayerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("could not download the package layer", result.stderr)
         self.assertNotIn("squashfs is ready", result.stdout)
+        self.assertEqual(len(self.urls()), 10)
+
+    def serve(self, cuts, ranges=True):
+        """A server that drops the first `cuts` connections in the middle. The real curl gets the layer from it."""
+        starts, body = [], LAYER * 5000
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                start = int(re.sub(r"\D", "", self.headers.get("Range", "0"))) if ranges else 0
+                starts.append(start)
+                if start >= len(body):
+                    return self.send_error(416)
+                self.send_response(206 if start else 200)
+                self.send_header("Content-Length", str(len(body) - start))
+                if start:
+                    self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
+                self.end_headers()
+                self.wfile.write(body[start:start + 10000] if len(starts) <= cuts else body[start:])
+
+            def log_message(self, *_):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Server)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        (self.tmp / "path/curl").write_text(
+            f'#!/bin/bash\nexec {shutil.which("curl")} -q --noproxy "*" "${{@:1:$#-1}}" http://127.0.0.1:{server.server_port}/\n')
+        digest = hashlib.sha256(body).hexdigest()
+        (self.stick / "layer.sha256").write_text(f"{digest}  t3os-packages.squashfs\n")
+        return starts, body, self.cache / f"t3os-packages.squashfs.{digest[:8]}.part"
+
+    def test_a_dropped_connection_goes_on_where_it_stopped(self):
+        starts, body, _ = self.serve(cuts=2)
+        result = self.build("fetch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.file.read_bytes(), body)
+        self.assertEqual(starts, [0, 10000, 20000])
+        self.assertEqual(list(self.cache.glob("*.part")), [])
+
+    def test_a_server_that_cannot_go_on_starts_again(self):
+        starts, body, _ = self.serve(cuts=1, ranges=False)
+        result = self.build("fetch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.file.read_bytes(), body)
+        self.assertEqual(len(starts), 3)  # cut, refused by curl, from the start
+
+    def test_a_complete_file_that_was_not_checked_yet(self):
+        starts, body, part = self.serve(cuts=0)
+        for content, good in ((body, True), (b"x" * len(body), False)):
+            with self.subTest(good=good):
+                self.file.unlink(missing_ok=True)
+                part.write_bytes(content)
+                result = self.build("fetch")
+                self.assertEqual((result.returncode == 0, self.file.exists(), part.exists()), (good, good, False), result.stderr)
+        self.assertEqual(starts, [len(body)] * 2)
 
     def test_the_iso_gets_the_layer_and_no_kernel(self):
         layer = self.tmp / "my layer"
@@ -107,6 +165,12 @@ class LayerTests(unittest.TestCase):
                 self.assertIn(f"-map {layer} /casper/ubuntu-server-minimal.ubuntu-server.t3os.squashfs ", (self.tmp / "xorriso").read_text())
                 self.assertEqual((self.cache / "stage/install-sources.yaml").read_text(),
                                  SOURCES.replace("ubuntu-server.squashfs", "ubuntu-server.t3os.squashfs"))
+        self.assertEqual(self.urls(), [])
+
+    def test_the_settings_file_can_stop_the_download(self):
+        self.release()
+        (self.tmp / "build.env").write_text("T3OS_LAYER=none\n")
+        self.assertEqual(self.build("fetch", T3OS_CONFIG=str(self.tmp / "build.env")).returncode, 0)
         self.assertEqual(self.urls(), [])
 
     def test_bad_input_stops_the_build(self):

@@ -136,6 +136,19 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
   Secure Boot can stay on.
 - It adds the package sources of Tailscale, GitHub CLI and Google Chrome, and
   installs their updates each day.
+- The packages of Ubuntu, GitHub CLI and Tailscale come already installed, in one file of
+  the release, `t3os-packages.squashfs`. The Release workflow on GitHub builds it from
+  their package sources, and `t3os-packages.txt` in the release lists what is inside.
+  `stick/build.sh` accepts the file only if it has the hash in `stick/layer.sha256`. To
+  check that it is the file of the release:
+
+  ```sh
+  gh release verify-asset "v$(sed -n 's/^version=//p' ~/t3os/VERSION)" \
+    ~/t3os/stick/.cache/t3os-packages.squashfs --repo pingdotgg/t3os
+  ```
+
+  If you do not want it, set `T3OS_LAYER=none` when you make the stick. The PC then
+  downloads the packages itself.
 - It turns off sleep, runs the processor at full speed, restarts after a kernel
   crash, prefers IPv4, and removes snap. On a laptop it stops charging at 80%.
 - First boot runs the installers of Claude Code, Codex, T3 Code and some dev

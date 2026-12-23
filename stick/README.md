@@ -90,9 +90,10 @@ T3OS_LAYER=stick/.cache/t3os-packages.squashfs stick/build.sh
 ```
 
 `layer.sh` also writes `t3os-packages.txt`, the list of the packages with their source
-packages. It stops when the layer is too large for a GitHub release (2 GiB), or when
-Ubuntu's installer could not use it. The installer has no network and takes GRUB for
-UEFI from the ISO, so the packages in the layer must fit those older ones.
+packages. Each release has it too. `layer.sh` stops when the layer is too large for a
+GitHub release (2 GiB), or when Ubuntu's installer could not use it. The installer has no
+network and takes GRUB for UEFI from the ISO, so the packages in the layer must fit those
+older ones.
 
 ## Storage
 

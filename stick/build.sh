@@ -76,6 +76,29 @@ check_sha() {
   if command -v shasum >/dev/null; then shasum -a "$1" -c --quiet; else "sha$1sum" -c --quiet; fi
 }
 
+# download <url> <file> <sha256>: goes on where it stopped, also after a dropped or stuck
+# connection. curl's own --retry does not do that. A wrong file stops the build. Fails
+# after 10 tries, or at once when the file is not there.
+download() {
+  local url=$1 file=$2 hash=$3 try code status
+  local part=$file.${hash:0:8}.part # never continue the file of another version
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    [[ $try == 1 ]] || { echo "build: the download stopped, try $try of 10" >&2; sleep 5; }
+    status=0
+    code=$(curl -fL -C - --connect-timeout 30 --speed-limit 1000 --speed-time 60 -w '%{http_code}' -o "$part" "$url") || status=$?
+    # 416: the server has nothing after the end of our file, so it is complete.
+    if [[ $status == 0 || $code == 416 ]]; then
+      echo "$hash  $part" | check_sha 256 || { rm -f "$part"; fail "$(basename "$file") has the wrong checksum; run again"; }
+      mv "$part" "$file" || return 1
+      rm -f "$file".*part
+      return 0
+    fi
+    [[ $status != 33 ]] || rm -f "$part" # this server can only send it from the start
+    [[ $code != 404 && $status != 23 ]] || return 1 # not there, or the disk is full
+  done
+  return 1
+}
+
 # The Ubuntu ISO, resumable, checked against the hash above, from Ubuntu's signed
 # SHA256SUMS. Ubuntu moves each point release to old-releases after the next ones.
 fetch_iso() {
@@ -93,9 +116,7 @@ fetch_iso() {
   local url=https://releases.ubuntu.com/26.04
   curl -fsSI -o /dev/null "$url/$iso_name" 2>/dev/null || url=https://old-releases.ubuntu.com/releases/26.04
   echo "build: downloading $iso_name (about 3 GB)"
-  curl -fL -C - --retry 5 --retry-delay 5 -o "$base.part" "$url/$iso_name"
-  echo "$iso_sha256  $base.part" | check_sha 256 || { rm -f "$base.part"; fail "$iso_name checksum mismatch; run again"; }
-  mv "$base.part" "$base"
+  download "$url/$iso_name" "$base" "$iso_sha256" || fail "could not download $iso_name; run again to continue"
 }
 
 # Sets $layer to the package layer, or to nothing. Only a release has layer.sha256. A layer fits
@@ -103,7 +124,7 @@ fetch_iso() {
 # goes on when the download fails. A wrong file stops it.
 layer=
 fetch_layer() {
-  local hash part file=$cache/t3os-packages.squashfs
+  local hash file=$cache/t3os-packages.squashfs
   if [[ -n ${T3OS_LAYER:-} ]]; then
     [[ $T3OS_LAYER != none ]] || return 0
     [[ -s $T3OS_LAYER ]] || fail "T3OS_LAYER: there is no file $T3OS_LAYER"
@@ -114,29 +135,14 @@ fetch_layer() {
   read -r hash _ <"$here/layer.sha256"
   [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail "no SHA-256 in $here/layer.sha256"
   if [[ ! -s $file ]] || ! echo "$hash  $file" | check_sha 256 >/dev/null 2>&1; then
-    part=$file.${hash:0:8}.part # never continue the file of another version
-    if [[ ! -s $part ]] || ! echo "$hash  $part" | check_sha 256 >/dev/null 2>&1; then
-      echo "build: downloading the package layer (about 1.2 GB)"
-      curl -fL -C - --retry 5 --retry-delay 5 -o "$part" \
-        "https://github.com/pingdotgg/t3os/releases/download/v$version/t3os-packages.squashfs" || {
-        echo "build: WARNING: could not download the package layer. The installer works without it, but the PC then downloads all packages at its first start. Run this again to try again" >&2
-        return 0
-      }
-      echo "$hash  $part" | check_sha 256 || { rm -f "$part"; fail "the package layer has the wrong checksum; run again"; }
-    fi
-    mv "$part" "$file"
-    rm -f "$file".*.part
+    echo "build: downloading the package layer (about 1.2 GB)"
+    download "https://github.com/pingdotgg/t3os/releases/download/v$version/t3os-packages.squashfs" "$file" "$hash" || {
+      echo "build: WARNING: could not download the package layer. The installer works without it, but the PC then downloads all packages at its first start. Run this again to try again" >&2
+      return 0
+    }
   fi
   layer=$file
 }
-if [[ ${1:-} == fetch ]]; then
-  fetch_iso
-  fetch_layer
-  echo "build: $base is ready"
-  [[ -z $layer ]] || echo "build: $layer is ready"
-  exit 0
-fi
-
 if [[ -n ${T3OS_CONFIG:-} ]]; then
   # Parse quotes without running shell commands or expanding $ in SSIDs and hashes.
   config=$(python3 - "$T3OS_CONFIG" <<'PY'
@@ -172,6 +178,15 @@ PY
     [[ -z $setting ]] || declare "$setting"
   done <<<"$config"
 fi
+# After the settings, because T3OS_LAYER can be one of them.
+if [[ ${1:-} == fetch ]]; then
+  fetch_iso
+  fetch_layer
+  echo "build: $base is ready"
+  [[ -z $layer ]] || echo "build: $layer is ready"
+  exit 0
+fi
+
 # Old settings sometimes escaped dollar signs for Bash. Never install a
 # broken console login silently.
 hash_pattern='^\$6\$(rounds=[0-9]+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$'
