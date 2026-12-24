@@ -23,12 +23,22 @@ known=${T3OS_HOME:-$HOME/.config/t3os}/known_hosts
 ask() { # <address> [<ssh option>]...
   local address=$1
   shift
-  ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o StrictHostKeyChecking=yes \
+  # A PC with a busy disk can take the connection and then say nothing, so stop after
+  # 30 seconds. macOS has no `timeout`.
+  python3 -c 'import os, signal, sys; signal.alarm(30); os.execvp("ssh", ["ssh", *sys.argv[1:]])' \
+    -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o StrictHostKeyChecking=yes \
     -o UserKnownHostsFile="$known" "$@" "$user@$address" '
     cat /etc/t3os/build-id; hostname; sed -n "s/^  t3os: //p" /etc/issue
     if [ -e /var/lib/t3os/done ] && [ "$(systemctl show -p ConditionResult --value t3os-firstboot)" = no ]; then
       echo restarted
-    fi' 2>/dev/null </dev/null
+    fi' </dev/null
+} 2>/dev/null
+# Several PCs from one stick have the same build ID. The PC is called t3os until its first
+# boot gives it its name.
+ours() { # <reply of ask>
+  local its_build its_name
+  { read -r its_build && read -r its_name; } <<<"$1" || return 1
+  [[ $its_build == "$build" && (-z $name || $its_name == "$name" || $its_name == t3os) ]]
 }
 say() { printf '%3d min  %s\n' $((SECONDS / 60)) "$*"; }
 
@@ -37,17 +47,14 @@ say "waiting for the PC (no network while Ubuntu installs)"
 while ((SECONDS < 5400)); do
   if [[ -z $address ]]; then
     for found in $("$here/find.sh" 2>/dev/null | cut -d' ' -f1); do
-      reply=$(ask "$found" "$@") || continue
-      { read -r its_build && read -r its_name; } <<<"$reply" || continue
-      # It is called t3os until first boot gives it its name.
-      [[ $its_build == "$build" && (-z $name || $its_name == "$name" || $its_name == t3os) ]] || continue
+      reply=$(ask "$found" "$@") && ours "$reply" || continue
       address=$found misses=0
       say "found PC at $address"
       break
     done
   fi
   if [[ -n $address ]]; then
-    if reply=$(ask "$address" "$@") && [[ ${reply%%$'\n'*} == "$build" ]]; then
+    if reply=$(ask "$address" "$@") && ours "$reply"; then
       misses=0
       step=$(sed -n 3p <<<"$reply")
       if [[ $step != "$last" ]]; then

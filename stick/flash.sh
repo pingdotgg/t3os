@@ -77,6 +77,7 @@ if [[ $(uname -s) == Darwin ]]; then
   # One sudo for write and check: a slow stick outlasts sudo's 5-minute cache.
   # cmp shows no progress, so a second dd feeds it.
   sudo bash -c 'set -eo pipefail
+    export LC_ALL=C # `progress` reads English
     dd if="$1" of="/dev/r$2" bs=4m status=progress
     sync
     echo "t3os: checking"
@@ -125,6 +126,7 @@ else
 import os, subprocess, sys
 iso, dev, size = sys.argv[1:]
 fd = os.open(dev, os.O_WRONLY | os.O_EXCL)
+os.environ["LC_ALL"] = "C"  # `progress` reads English
 write = ["dd", f"if={iso}", "bs=4M", "status=progress", "oflag=direct", "conv=fsync"]
 if subprocess.run(write, stdout=fd).returncode:
     sys.exit(1)

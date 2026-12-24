@@ -1,4 +1,5 @@
 """Run setup scripts with simulated disks, network and services."""
+import os
 import re
 import shlex
 import subprocess
@@ -205,21 +206,22 @@ class WaitTests(unittest.TestCase):
 cd "$TMP"
 dirname() { echo "$TMP"; }
 sleep() { ((SECONDS += 200)); }
-ssh() {
-    [[ " $* " == *" -i key "* ]] || return 1
-    local address=${*: -2:1} n
-    n=$(cat n 2>/dev/null || echo 0)
-    [[ -s answer$n ]] || { echo $((n + 1)) >n; return 255; }
-    [[ $address == "sam@$(sed -n 1p "answer$n")" ]] || return 255
-    echo $((n + 1)) >n
-    sed 1d "answer$n"
-}
 """
+            (tmp / "ssh").write_text("""#!/bin/bash
+[[ " $* " == *" -i key "* ]] || exit 1
+address=${*: -2:1}
+n=$(cat n 2>/dev/null || echo 0)
+[[ -s answer$n ]] || { echo $((n + 1)) >n; exit 255; }
+[[ $address == "sam@$(sed -n 1p "answer$n")" ]] || exit 255
+echo $((n + 1)) >n
+sed 1d "answer$n"
+""")
+            (tmp / "ssh").chmod(0o755)
             (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n')
             (tmp / "find.sh").chmod(0o755)
             script = mocks + (STICK / "wait.sh").read_text()
             return subprocess.run(["bash", "-c", script, "wait", "sam", "build-1", name, "-i", "key"],
-                                  env={"TMP": str(tmp), "HOME": str(tmp), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+                                  env={"TMP": str(tmp), "HOME": str(tmp), "PATH": f"{tmp}:{os.environ['PATH']}"}, capture_output=True, text=True)
 
     def test_it_follows_the_steps_and_a_new_address_until_the_last_restart(self):
         result = self.wait("192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n", "192.0.2.5\nbuild-1\nbox\ninstalling packages\n",
@@ -234,6 +236,12 @@ ssh() {
     def test_it_says_when_something_is_missing(self):
         answer = "192.0.2.5\nbuild-1\nbox\nready, but dev tools incomplete\nrestarted\n"
         self.assertEqual(self.wait(answer, answer).returncode, 2)
+
+    def test_it_leaves_a_pc_that_gets_another_name(self):
+        # Two PCs from one stick. The first one found is not the one that we wait for.
+        first, second = "192.0.2.5\nbuild-1\n", "192.0.2.9\nbuild-1\nbox\nready\nrestarted\n"
+        result = self.wait(first + "t3os\nfirst boot pending\n", *[first + "other\nready\nrestarted\n"] * 4, second, second)
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
 
     def test_it_does_not_take_another_pc(self):
         for answer in ("192.0.2.5\nbuild-0\nbox\nready\nrestarted\n", "192.0.2.5\nbuild-1\nother\nready\nrestarted\n"):
