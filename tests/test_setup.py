@@ -24,8 +24,8 @@ tee() { read -r line; echo "$line" >"$1"; }
 lsblk() {
     case "$2" in
       TRAN,TYPE*)
-        if [[ $scenario == changed && -z $mounted ]]; then echo "usb disk xyz"
-        else echo "usb disk abc"; fi ;;
+        if [[ $scenario == changed && -z $mounted ]]; then echo "usb disk Other 16G"
+        else echo "usb disk USB 16G"; fi ;;
       MODEL,SIZE) echo "USB          16G" ;;
       NAME,SIZE,LABEL*) echo "test 16G PHOTOS" ;;
       NAME,TYPE,MOUNTPOINTS)
@@ -234,12 +234,24 @@ sed 1d "answer$n"
         self.assertEqual(said[-1], "ready: 192.0.2.9")
 
     def test_it_says_when_something_is_missing(self):
-        answer = "192.0.2.5\nbuild-1\nbox\nready, but dev tools incomplete\nrestarted\n"
-        self.assertEqual(self.wait(answer, answer).returncode, 2)
+        for step, code in (("ready: ssh sam@box (no Tailscale key on the stick: local network only)", 0),
+                           ("ready: ssh sam@box (Tailscale not joined: invalid key)", 2), ("", 2),
+                           ("dev tools incomplete (see tools.log): ssh sam@box", 2), ("installing Codex", 2)):
+            with self.subTest(step=step):
+                answer = f"192.0.2.5\nbuild-1\nbox\n{step}\nrestarted\n"
+                result = self.wait(answer, answer)
+                self.assertEqual(result.returncode, code, result.stdout)
+                self.assertIn(step, result.stdout.splitlines()[-2])
+                self.assertEqual(result.stdout.splitlines()[-1], "ready: 192.0.2.5")
+
+    def test_without_a_name_it_does_not_take_a_pc_that_was_ready_before(self):
+        old, new = "192.0.2.5\nbuild-1\nbox-1\nready: x\nrestarted\n", "192.0.2.9\nbuild-1\nbox-2\nready: x\nrestarted\n"
+        result = self.wait(old, old, new.replace("restarted\n", ""), new, name="")
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
 
     def test_it_leaves_a_pc_that_gets_another_name(self):
         # Two PCs from one stick. The first one found is not the one that we wait for.
-        first, second = "192.0.2.5\nbuild-1\n", "192.0.2.9\nbuild-1\nbox\nready\nrestarted\n"
+        first, second = "192.0.2.5\nbuild-1\n", "192.0.2.9\nbuild-1\nbox\nready: x\nrestarted\n"
         # Without a name, it stays with the first one that it sees, also when another PC gets the address.
         result = self.wait(first + "box\ninstalling\n", first + "box\ninstalling\n", *[first + "other\nready\nrestarted\n"] * 4,
                            second, second, name="")
@@ -248,7 +260,8 @@ sed 1d "answer$n"
         self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
 
     def test_it_does_not_take_another_pc(self):
-        for answer in ("192.0.2.5\nbuild-0\nbox\nready\nrestarted\n", "192.0.2.5\nbuild-1\nother\nready\nrestarted\n"):
+        for answer in ("192.0.2.5\nbuild-0\nbox\nready: x\nrestarted\n", "192.0.2.5\nbuild-1\nother\nready\nrestarted\n",
+                       "192.0.2.5\nbuild-1\nt3os\nready: x\nrestarted\n"):
             with self.subTest(answer=answer):
                 result = self.wait(*[answer] * 40)
                 self.assertEqual(result.returncode, 1)

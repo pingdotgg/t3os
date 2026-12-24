@@ -64,16 +64,29 @@ progress() { # <size of the ISO>
   printf '%s' "$end"
 }
 
+# What the disk is, to compare before the write. While somebody types a password, another
+# drive can get the same name.
+identity() {
+  if [[ $(uname -s) == Darwin ]]; then
+    diskutil info "$disk" | grep -E '(Media Name|Protocol|Device Location|Disk Size):'
+  else
+    lsblk -dno TRAN,TYPE,SERIAL,MODEL,SIZE "/dev/$disk"
+    cat "/sys/block/$disk/diskseq" 2>/dev/null || true # a new number each time a drive is plugged in
+  fi
+}
+
 if [[ $(uname -s) == Darwin ]]; then
   [[ $disk =~ ^disk[0-9]+$ ]] || fail "give a whole disk like disk14"
   info=$(diskutil info "$disk")
   grep -Eq 'Device Location: +External' <<<"$info" || fail "$disk is not external"
   grep -Eq 'Protocol: +USB' <<<"$info" || fail "$disk is not USB"
+  before=$(identity)
   diskutil list "$disk"
   confirm "$(sed -nE 's/^ *(Device \/ Media Name|Disk Size): *([^(]*).*/\2/p' <<<"$info" | tr '\n' ' ')"
   sudo -v
   size=$(stat -f %z "$iso")
   diskutil unmountDisk "/dev/$disk"
+  [[ $(identity) == "$before" ]] || fail "$disk changed while preparing to write"
   # One sudo for write and check: a slow stick outlasts sudo's 5-minute cache.
   # cmp shows no progress, so a second dd feeds it.
   sudo bash -c 'set -eo pipefail
@@ -86,8 +99,8 @@ if [[ $(uname -s) == Darwin ]]; then
 else
   [[ $disk =~ ^[a-z]+$ && -b /dev/$disk ]] || fail "give a whole disk like sdb"
   dev=/dev/$disk
-  info=$(lsblk -dno TRAN,TYPE,SERIAL "$dev")
-  read -r tran kind _ <<<"$info"
+  before=$(identity)
+  read -r tran kind _ <<<"$before"
   [[ $tran == usb && $kind == disk ]] || fail "$dev is not a USB disk"
   lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS "$dev"
   confirm "$(lsblk -dno MODEL,SIZE "$dev")"
@@ -118,8 +131,7 @@ else
   while read -r part type mount; do
     [[ ( $type == disk || $type == part ) && -z $mount ]] || fail "$dev is still in use"
   done <<<"$check"
-  current=$(lsblk -dno TRAN,TYPE,SERIAL "$dev")
-  [[ $current == "$info" ]] || fail "$dev changed while preparing to write"
+  [[ $(identity) == "$before" ]] || fail "$dev changed while preparing to write"
   # Hold the disk exclusively while writing. This also catches mounts in
   # other namespaces and keeps verification in the same sudo session.
   sudo python3 -I - "$iso" "$dev" "$size" <<'PYTHON' 2>&1 | progress "$size" || fail "$broken"

@@ -38,12 +38,21 @@ ask() { # <address> [<ssh option>]...
 ours() { # <reply of ask>
   local its_build its_name
   { read -r its_build && read -r its_name; } <<<"$1" || return 1
-  [[ $its_build == "$build" && (-z $name || $its_name == "$name" || $its_name == t3os) ]] || return 1
-  [[ $its_name == t3os ]] || name=$its_name
+  [[ $its_build == "$build" && $old != *" $its_name "* ]] || return 1
+  if [[ -z $name && -n $first && $1 == *$'\nrestarted' ]]; then
+    old+=" $its_name "
+    say "$its_name was ready before, so it is not the new PC. To wait for it, give its name"
+    return 1
+  fi
+  if [[ $its_name == t3os ]]; then
+    [[ $1 != *$'\nrestarted' ]]
+  else
+    [[ -z $name || $its_name == "$name" ]] && name=$its_name
+  fi
 }
 say() { printf '%3d min  %s\n' $((SECONDS / 60)) "$*"; }
 
-address='' last='' misses=0 changed=$SECONDS warned=''
+address='' last='' misses=0 changed=$SECONDS warned='' old='' first=1
 say "waiting for the PC (no network while Ubuntu installs)"
 while ((SECONDS < 5400)); do
   if [[ -z $address ]]; then
@@ -53,6 +62,7 @@ while ((SECONDS < 5400)); do
       say "found PC at $address"
       break
     done
+    first=
   fi
   if [[ -n $address ]]; then
     if reply=$(ask "$address" "$@") && ours "$reply"; then
@@ -63,9 +73,12 @@ while ((SECONDS < 5400)); do
         last=$step changed=$SECONDS warned=''
       fi
       if [[ $reply == *$'\nrestarted' ]]; then
+        # The other texts say what is missing. Repeat them, they can be far above.
+        code=0
+        [[ $step == "ready: "* && $step != *"Tailscale not joined"* ]] || code=2
+        ((code == 0)) || say "something is missing: ${step:-the PC does not say what}"
         echo "ready: $address"
-        [[ $step != *incomplete* ]] || exit 2
-        exit 0
+        exit $code
       fi
     elif ((++misses == 3)); then
       say "no answer from $address (restarting or new address). Searching again"

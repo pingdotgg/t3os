@@ -9,6 +9,7 @@ name=${1:?usage: secret.sh <wifi|tailscale|claude|...>}
 dir=${T3OS_HOME:-$HOME/.config/t3os}/secrets
 umask 077
 mkdir -p "$dir"
+rm -f "$dir/$name" # the agent waits for this file, so an old one must not look like the answer
 if [[ $name == t3-email ]]; then
   # Whoever owns this address can approve the PC and control it, so catch typing mistakes.
   IFS= read -rs -p "Type the email of your T3 account and press Return. It stays hidden: " value
