@@ -120,17 +120,11 @@ It asks for the password of your computer. Wait for `wrote and verified`.
 ## 5. Connect
 
 To follow first boot from your computer, run `stick/wait.sh <user> <build-id> t3os`
-with the build ID from step 3. It checks the ID and prints `ready: <address>` when
-the PC is done.
+with the build ID from step 3. It prints `ready: <address>` when the PC is done.
+Or run `stick/find.sh` once the PC is ready to get its address.
 
-Or, once the PC is ready, find its address and check the build ID yourself:
-
-```sh
-stick/find.sh
-ssh -o UserKnownHostsFile=~/.config/t3os/known_hosts <user>@<address> 'hostname; cat /etc/t3os/build-id'
-```
-
-Then add this to `~/.ssh/config`, so that `ssh t3os` works:
+Add this to `~/.ssh/config` (if an entry for `t3os` exists, change it; `ssh` uses
+only the first match):
 
 ```text
 Host t3os
@@ -141,6 +135,14 @@ Host t3os
 
 The address can change. `t3os.local` is often better on your own network. With
 Tailscale, use `t3os`.
+
+Before step 6, and again if you change `HostName` to the Tailscale name, confirm
+both the hostname and the build ID from step 3 (an old PC can hold the name or
+address, and all PCs from this computer share one SSH host key):
+
+```sh
+ssh t3os 'hostname; cat /etc/t3os/build-id'
+```
 
 ## 6. Finish
 

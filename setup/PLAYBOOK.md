@@ -322,9 +322,10 @@ When the download is done, build:
     T3OS_CONFIG=~/.config/t3os/build.env ~/t3os/stick/build.sh
 
 It takes a few minutes and ends with `built ... (build <id>)`. Before writing
-the drive, check that its `SSH keys that can log in` count matches the plan
-(an `SSH_KEYS_FILE` or `GITHUB_USER` in the shell wins over `build.env`). Then
-write the drive.
+the drive, check in its output that `SSH public keys` comes from
+`~/.config/t3os/authorized_keys` and that `SSH keys that can log in` matches
+the plan (an `SSH_KEYS_FILE` or `GITHUB_USER` in the shell wins over
+`build.env`). Then write the drive.
 
 - **macOS.** Open Terminal with the command. The user checks the drive it
   shows, types `erase`, then their Mac password:
