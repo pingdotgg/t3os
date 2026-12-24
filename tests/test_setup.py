@@ -240,6 +240,10 @@ sed 1d "answer$n"
     def test_it_leaves_a_pc_that_gets_another_name(self):
         # Two PCs from one stick. The first one found is not the one that we wait for.
         first, second = "192.0.2.5\nbuild-1\n", "192.0.2.9\nbuild-1\nbox\nready\nrestarted\n"
+        # Without a name, it stays with the first one that it sees, also when another PC gets the address.
+        result = self.wait(first + "box\ninstalling\n", first + "box\ninstalling\n", *[first + "other\nready\nrestarted\n"] * 4,
+                           second, second, name="")
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
         result = self.wait(first + "t3os\nfirst boot pending\n", *[first + "other\nready\nrestarted\n"] * 4, second, second)
         self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
 

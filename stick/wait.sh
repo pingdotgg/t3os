@@ -34,11 +34,12 @@ ask() { # <address> [<ssh option>]...
     fi' </dev/null
 } 2>/dev/null
 # Several PCs from one stick have the same build ID. The PC is called t3os until its first
-# boot gives it its name.
+# boot gives it its name. Without a <name>, the first name that it gets counts.
 ours() { # <reply of ask>
   local its_build its_name
   { read -r its_build && read -r its_name; } <<<"$1" || return 1
-  [[ $its_build == "$build" && (-z $name || $its_name == "$name" || $its_name == t3os) ]]
+  [[ $its_build == "$build" && (-z $name || $its_name == "$name" || $its_name == t3os) ]] || return 1
+  [[ $its_name == t3os ]] || name=$its_name
 }
 say() { printf '%3d min  %s\n' $((SECONDS / 60)) "$*"; }
 
