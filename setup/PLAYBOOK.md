@@ -239,8 +239,8 @@ if `~/.ssh/t3os` already exists (never overwrite it; reuse `~/.ssh/t3os` only if
 without a passphrase). Whenever the chosen key is `~/.ssh/t3os` (or another key not in
 `ssh-add -L` with a non-default name), pass `-i <key>` to `wait.sh` in section 10 and add
 `IdentityFile <key>` to `~/.ssh/config`. Write that one public key to
-`~/.config/t3os/authorized_keys` (append `https://github.com/<login>.keys` only if the
-user asked); leave `GITHUB_USER` unset.
+`~/.config/t3os/authorized_keys` (append the keys that
+`curl -fsS https://github.com/<login>.keys` prints only if the user asked); leave `GITHUB_USER` unset.
 
 Write `~/.config/t3os/build.env` (mode 600). `stick/build.sh` lists every
 setting at its top. Use `*_FILE` settings for secrets. Example:
@@ -574,7 +574,7 @@ box's services. Run the rest in parallel.
 ## 13. Hand off
 
 With T3 Code, if no provider is signed in on the PC yet, do the provider step below
-first. Then help the user run one thread on the PC: **New thread**, pick the PC and
+first, or skip the thread if they do not want one. Then help the user run one thread on the PC: **New thread**, pick the PC and
 **No project**, and ask e.g. "What is the name of this computer, and which folder are you
 in?". The reply must name the PC.
 
