@@ -108,29 +108,29 @@ It asks for the password of your computer. Wait for `wrote and verified`.
 5. If the disk is empty, the install starts after 5 seconds. If not, it stops and
    names the disk. Then restart, press a key during the countdown, and choose the
    entry with **ERASE**. It works only with one internal disk.
-6. The PC installs for a few minutes and restarts. Take out the stick when you see the
-   big t3os sign. If you pull it out earlier, the install stops with an error.
-7. It now downloads and installs the tools. This takes 10 to 30 minutes. The
-   screen shows each step. At the end it says `ready`, and the PC restarts one more
-   time. Wait for that.
+6. The PC installs for about 5 minutes and restarts. Take out the stick when you see
+   the big t3os sign. If you pull it out earlier, the install stops with an error.
+7. It now downloads and installs the tools. This usually takes 5 to 15 minutes,
+   longer on a slow network (10 to 30 minutes without the package layer). The screen
+   shows each step. At the end it says `ready`, and the PC restarts one more time.
+   Wait for that.
 8. If you want the PC to start by itself after a power cut, open its firmware settings
    now and turn on "restore on AC power loss" or a similar setting.
 
 ## 5. Connect
 
+To follow first boot from your computer, run `stick/wait.sh <user> <build-id> t3os`
+with the build ID from step 3. It checks the ID and prints `ready: <address>` when
+the PC is done.
+
+Or, once the PC is ready, find its address and check the build ID yourself:
+
 ```sh
 stick/find.sh
-```
-
-This prints the address of the PC. Test it. Use your login name on the PC and the
-address:
-
-```sh
 ssh -o UserKnownHostsFile=~/.config/t3os/known_hosts <user>@<address> 'hostname; cat /etc/t3os/build-id'
 ```
 
-The build ID must be the one from step 3. Then add this to `~/.ssh/config`, so
-that `ssh t3os` works:
+Then add this to `~/.ssh/config`, so that `ssh t3os` works:
 
 ```text
 Host t3os

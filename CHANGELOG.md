@@ -19,6 +19,32 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## v0.0.3
+
+Live progress during slow setup steps, a clearer setup flow, and a fix for false
+orphan warnings in the doctor.
+
+### On a box you already have
+
+**doctor-orphans: a dev server in its own service is no longer flagged as an orphan**
+- Why: `jobs.orphans` warned about dev servers older than a day that run in their own
+  systemd service (for example from `systemd-run --user`), even though only leaked
+  processes in a scope or in `t3code.service` are orphans
+- Do: install `/usr/local/bin/t3os-doctor`
+- Restarts: nothing
+- Check: `t3os doctor` shows `OK` for `jobs.orphans` when a dev server older than a
+  day runs in its own `.service` unit
+
+### New installs only
+
+- **Live progress during slow steps:** `flash.sh` shows percentage progress while
+  writing and checking the USB drive, the installer screen shows live file copy
+  progress during Ubuntu install, `wait.sh` follows first boot from your computer,
+  and the time estimates reflect the package layer.
+- **Setup flow:** each PC gets its own Codex sign-in, only this computer's SSH key
+  is copied by default, the setup plan is shorter and clearer, pairing links stay
+  out of chat, and setup ends with a first task.
+
 ## v0.0.2
 
 Apps on an agent's screen run at full speed when nobody watches.

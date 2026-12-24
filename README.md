@@ -96,7 +96,7 @@ No spare PC yet? [Try it in a virtual machine](docs/setup-by-hand.md#try-it-in-a
 
 ## Status and limits
 
-**This is Alpha Release 0.0.2.** It is early, and things will break.
+**This is Alpha Release 0.0.3.** It is early, and things will break.
 
 Checked on 2026-12-21.
 

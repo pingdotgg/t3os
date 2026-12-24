@@ -36,7 +36,8 @@ case $status in
     text="You can take away the screen and the keyboard. Your agent does the rest." ;;
   *)
     color=$pink_bar title="SETTING UP: STEP $(($# < steps ? $# + 1 : steps)) OF $steps"
-    text="This takes 10 to 30 minutes. Do not turn the PC off." ;;
+    text="This usually takes 5 to 15 minutes, longer on a slow network.
+  Do not turn the PC off." ;;
 esac
 release=$(/usr/local/lib/t3os/release || echo "unknown version")
 {

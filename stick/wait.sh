@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Follows a PC from the end of the installer until it is ready to use. Prints one line
-# for each new step, so an agent can run it in the background.
-#   stick/wait.sh <user> <build-id> [<name>] [<ssh option>]...
-# The build ID is in the last line of stick/build.sh. It tells this PC from your others,
-# because they can have the same SSH host key.
-# When the PC gets another address, for example at its last restart, this finds it again.
-# Ends with "ready: <address>". Exit code: 0 ready, 2 ready but something is missing,
-# 1 not ready after 90 minutes.
+# Waits for a PC after Ubuntu installs and follows first boot until the final
+# restart finishes. Prints one line per new step so an agent can run it in the
+# background and report progress.
+#   stick/wait.sh <user> <build-id> [<name> [<ssh option>...]]
+# The build ID is in the last line of stick/build.sh. It separates this PC from
+# others built on this computer, which share an SSH host key. Give <name> when
+# you know the hostname; pass any SSH options (such as -i ~/.ssh/t3os) after it.
+# If the PC gets a new address, for example after a restart, wait.sh finds it
+# again. Ends with "ready: <address>".
+# Exit codes: 0 ready, 2 ready but some steps failed, 1 not ready after 90 minutes.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-user=${1:?usage: wait.sh <user> <build-id> [<name>] [<ssh option>]...}
-build=${2:?usage: wait.sh <user> <build-id> [<name>] [<ssh option>]...}
+user=${1:?usage: wait.sh <user> <build-id> [<name> [<ssh option>...]]}
+build=${2:?usage: wait.sh <user> <build-id> [<name> [<ssh option>...]]}
 name=${3:-}
 shift $(($# < 3 ? $# : 3))
 known=${T3OS_HOME:-$HOME/.config/t3os}/known_hosts
@@ -31,7 +33,7 @@ ask() { # <address> [<ssh option>]...
 say() { printf '%3d min  %s\n' $((SECONDS / 60)) "$*"; }
 
 address='' last='' misses=0 changed=$SECONDS warned=''
-say "waiting for the PC. It has no network while Ubuntu installs"
+say "waiting for the PC (no network while Ubuntu installs)"
 while ((SECONDS < 5400)); do
   if [[ -z $address ]]; then
     for found in $("$here/find.sh" 2>/dev/null | cut -d' ' -f1); do
@@ -40,7 +42,7 @@ while ((SECONDS < 5400)); do
       # It is called t3os until first boot gives it its name.
       [[ $its_build == "$build" && (-z $name || $its_name == "$name" || $its_name == t3os) ]] || continue
       address=$found misses=0
-      say "found it at $address"
+      say "found PC at $address"
       break
     done
   fi
@@ -58,15 +60,15 @@ while ((SECONDS < 5400)); do
         exit 0
       fi
     elif ((++misses == 3)); then
-      say "it does not answer. It restarts, or it has a new address. Searching again"
+      say "no answer from $address (restarting or new address). Searching again"
       address=''
     fi
   fi
   if ((SECONDS - changed > 900)) && [[ -z $warned ]]; then
-    say "nothing new for 15 minutes. Look at the screen of the PC"
+    say "no progress for 15 minutes. Check the screen of the PC"
     warned=1
   fi
   sleep 10
 done
-echo "wait: not ready after 90 minutes. Last step: ${last:-never found}" >&2
+echo "wait: not ready after 90 minutes. Last step: ${last:-PC not found}" >&2
 exit 1

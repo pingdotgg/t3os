@@ -237,14 +237,15 @@ tests need no VM: `python3 -m unittest discover tests`.
 | `build.sh` | your computer | Builds the ISO. `build.sh fetch` only downloads Ubuntu and the package layer |
 | `layer.sh` | Linux, for a release | Builds the [package layer](#package-layer) |
 | `secret.sh` | your computer, in a terminal | Asks for a password or key and saves it for the build |
-| `flash.sh` | your computer, in a terminal | Shows the USB drive, asks, then writes and checks it |
+| `flash.sh` | your computer, in a terminal | Shows the USB drive, asks, then writes and checks it, with live progress in the terminal and `.cache/flash.status` |
 | `find.sh` | your computer | Finds your PCs by their SSH host key, on the tailnet and the local network |
+| `wait.sh` | your computer | Finds the PC by build ID and name, prints each first-boot step, follows address changes, and ends with `ready: <address>` |
 | `desktop.sh` | your computer | Sets up the agent screens, VNC and the `desktop` MCP server. Later changes come with [an update](../UPDATING.md) |
 | `github.sh` | your computer | Gives the PC its own GitHub login, which you approve in the browser. Adds a GitHub SSH key, sets your Git name and optional signing. It needs `gh` |
 | `grub.cfg` | stick | The boot menu |
 | `autoinstall.yaml` | installer | Answers for Ubuntu's installer. `build.sh` fills in the user and time zone |
 | `early.sh` | installer, start | Picks the disk. Stops when an internal disk is not empty |
-| `screen.sh` | installer | Draws the installer's screen: the steps, and one clear message with a code when it stops or breaks |
+| `screen.sh` | installer | Draws the installer's screen: the steps, live copy progress, and one clear message with a code when it stops or breaks |
 | `late.sh` | installer, end | Copies `root/`, the settings and the SSH keys, and the kernel when there is no package layer. Sets up `sudo` and the network |
 | `install-linux-user.sh` | first boot | Dev tools in the home folder |
 | `root/` | the PC | All files that t3os adds to Ubuntu |

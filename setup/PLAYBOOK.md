@@ -191,7 +191,7 @@ line that does not apply:
 > | Codex login (ChatGPT) | `~/.codex/auth.json` |
 > | Git name and email | `~/.gitconfig` |
 >
-> It takes about an hour, mostly waiting. Agents on the PC can do everything without a
+> It takes 30 to 60 minutes, mostly waiting. Agents on the PC can do everything without a
 > password. The USB drive holds your Wi-Fi password, so keep it private.
 >
 > **What should this PC be called?** If you say "go", it is `minisforum-1`.
@@ -318,19 +318,20 @@ drive.
   size that the user said yes to. It stops if the drive is another one. If sudo
   needs a password, ask the user to run it in a terminal, without the last part.
 
-Wait on `~/t3os/stick/.cache/flash.status`. It says `wrote and verified ...`
-or `failed: ...`. Check that the status is from this run. Tell the user to
-leave the drive in place until verification finishes.
+Follow `~/t3os/stick/.cache/flash.status`. It shows `writing: ...` and
+`checking: ...` so you can update the user, then ends with `wrote and verified ...`
+or `failed: ...`. Check that it is from this run, and tell the user to leave the
+drive in place until checking finishes.
 
 ## 9. Boot the box
 
 Save the build ID from section 8. Before power-on, run `~/t3os/stick/find.sh`
-and note any existing boxes. The installer takes the largest internal SSD, or the
-largest internal disk if there is no SSD. It never takes a USB drive. That may
-not be the disk with the old system. ERASE stops when the box has more than one
-internal disk. Have the user disconnect the disks that they want to keep, or turn
-them off in the firmware setup. Before anyone connects a disk with an older Ubuntu
-again, read
+to note any existing boxes and start `wait.sh` (section 10). The installer takes
+the largest internal SSD, or the largest internal disk if there is no SSD. It
+never takes a USB drive. That may not be the disk with the old system. ERASE
+stops when the box has more than one internal disk. Have the user disconnect the
+disks that they want to keep, or turn them off in the firmware setup. Before
+anyone connects a disk with an older Ubuntu again, read
 [this catch](../README.md#the-pc-does-not-start-with-a-disk-from-an-older-ubuntu).
 
 **The box's screen has one colored bar.** Pink: it works, wait. Yellow: nothing broke, but
@@ -351,48 +352,43 @@ Guide the user one step at a time:
    pick ERASE. The plan covers that. Without a key press, the installer installs only on an
    empty disk. On any other disk it stops, names the disk and erases nothing. Then they
    restart and pick ERASE.
-4. The install takes a few minutes, with no network. The box then reboots.
+4. The install takes about 5 minutes, with no network. The box then reboots.
    Have them pull the drive then. If it stays in, the box does not install again,
    but a box that starts USB drives first stops with the yellow `DISK-NOT-EMPTY`.
-5. First boot runs by itself for 10 to 30 minutes. After a power cut it goes on
-   where it was. The screen shows each step
-   and ends with SSH details. If a step stalls for more than 15 minutes,
-   check its log over SSH or ask for a photo.
+5. First boot usually takes 5 to 15 minutes (10 to 30 without the package layer)
+   and resumes after a power cut. The screen shows each step and ends with SSH
+   details. If a step stalls over 15 minutes, check its log over SSH or ask for
+   a photo.
 
 ## 10. Find the box
 
-During first boot, run `~/t3os/stick/find.sh` every 20 seconds in the
-background. Boxes from the same setup machine share an SSH host key.
-On macOS, an app needs permission to reach the local network. If the scan and
-`ssh` both fail, the user allows your app under System Settings, Privacy &
-Security, Local Network, or runs `find.sh` in Terminal, which needs none.
-Compare the results with the earlier list. Check each new address and,
-on a reinstall, the box's previous address. Run this for each candidate.
+Before power-on, start `wait.sh` in the background (with `~/.ssh/t3os` from
+section 3, add `-i ~/.ssh/t3os` at the end):
 
-    ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.config/t3os/known_hosts <user>@<address> 'hostname; cat /etc/t3os/build-id'
+    ~/t3os/stick/wait.sh <user> <build-id> <name>
 
-Match the build ID and the expected hostname. When reusing a stick, several
-boxes can match the build. If the target is unclear, confirm the name or IP
-on its console before you send any credentials.
+It checks the build ID and hostname before any login goes to the box, prints
+each step, follows the box if it gets a new address at a restart, and ends with
+`ready: <address>`. Update the user as steps move. When reusing a stick without
+a fixed name, compare the address with the earlier `find.sh` list and confirm it
+on screen before sending credentials.
 
-Then add the box to `~/.ssh/config`:
+On macOS, if `wait.sh` does not find the box, have the user allow your app
+under System Settings, Privacy & Security, Local Network, or run `wait.sh` in
+Terminal.
+
+After `ready: <address>`, add the box to `~/.ssh/config`:
 
     Host <name>
-      HostName <tailscale name or address>
+      HostName <address>
       User <user>
       UserKnownHostsFile ~/.config/t3os/known_hosts
 
-Follow progress with
-`ssh <name> 'ls /var/lib/t3os; tail -n 3 /var/lib/t3os/*.log'`.
-Ubuntu can stop SSH for a few minutes while it upgrades packages. Retry
-the same verified address during that step. First boot is
-done when `/var/lib/t3os/done` exists. Wait for the reboot and reconnect
-before you start section 11. Run `ssh <name> cat /etc/issue`. If it says
-`dev tools incomplete`, inspect `/var/lib/t3os/tools.log` and verify the
-failed tools before handoff. If it says `incomplete, ... failed`, a website was
-blocked or down for more than 10 minutes. Everything else is installed. Run the
-failed steps again with
-[this command](../docs/daily-use.md#when-something-is-wrong).
+If `wait.sh` exits 2, check the line before `ready:`:
+- `dev tools incomplete`: check `/var/lib/t3os/tools.log` and fix the failed
+  tools before handoff.
+- `incomplete, ... failed`: a website failed for over 10 minutes. Run the failed
+  steps again with [this command](../docs/daily-use.md#when-something-is-wrong).
 
 ### Second SSD on a new box
 
@@ -578,7 +574,8 @@ tell the user that.
    [Rufus](https://rufus.ie) (its recommended mode is fine) or
    [balenaEtcher](https://etcher.balena.io), after they check the drive's name and
    size. If Windows then asks to format the drive, they choose Cancel.
-5. WSL has its own network, so `find.sh` does not see the box without Tailscale.
-   Read the address on the box's screen. Run `find.sh` once anyway: it writes the
-   `known_hosts` file for section 10.
+5. WSL has its own network, so `find.sh` and `wait.sh` do not see the box without
+   Tailscale. Run `find.sh` once anyway to write `known_hosts`, then read the
+   address on the box's screen and check `/etc/t3os/build-id` and `/etc/issue`
+   over SSH instead of running `wait.sh`.
 6. Delete the ISO from Downloads. It holds the same secrets as the drive.

@@ -250,7 +250,7 @@ online
 step record "recording the version"
 try_step tailscale_join "installing Tailscale"
 # A power cut between two parts of systemd breaks the system for good.
-step packages "installing packages (5 to 20 minutes, do not turn the PC off)"
+step packages "installing packages (do not turn the PC off)"
 current=prepare_user
 prepare_user
 # The agent screen and the dev tools take the longest, so the dev tools install next to the

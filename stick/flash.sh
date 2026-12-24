@@ -9,9 +9,9 @@
 #                             For an agent, after the user said yes to that disk.
 # Raw disk writes need root, and macOS only allows them from a terminal app,
 # so run it in Terminal (or similar), not from an agent's background shell.
-# It writes its progress ("writing: 34% of 4.1 GB", then "checking: ...") and its result
-# ("wrote and verified ..." or "failed: ...") to stick/.cache/flash.status, so an agent
-# can follow that file.
+# Writes progress ("writing: 34% of 4.1 GB", then "checking: ...") and the result
+# ("wrote and verified ..." or "failed: ...") to stick/.cache/flash.status so an agent
+# can follow it.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 isos=("$here"/.cache/t3os-*.iso) # build.sh keeps only the newest
@@ -38,10 +38,10 @@ confirm() { # <model and size>
     fail "not confirmed. Ask the user, then run: flash.sh $disk '${words[*]}'"
   fi
 }
-broken="the write or the check stopped with the error above. Try another USB port, or another drive"
+broken="write or check stopped. See the error above, and try another USB port or another drive"
 
-# Reads what dd says, and shows it as a percentage here and in the status file. The rest,
-# such as an error of cmp, goes to the terminal as it is.
+# Turns dd progress into a percentage here and in the status file. Other lines,
+# such as cmp errors, pass through to the terminal.
 progress() { # <size of the ISO>
   local phase=writing chunk line text end=
   while IFS= read -r -d $'\r' chunk || [[ -n $chunk ]]; do

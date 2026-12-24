@@ -69,7 +69,7 @@ detail() {
     } | awk 'NR == 1 { now = $1; next } { all += $1 * 2 }
       END { if (all < now) all = now; printf "Copying files: %.1f of about %.1f GB\n", now / 1e9, all / 1e9 }'
   elif [ -e "$run/copied" ]; then
-    echo "Setting up the kernel and the boot loader"
+    echo "Setting up the kernel and boot loader"
   else
     echo "Preparing the disk"
   fi
@@ -95,9 +95,9 @@ step)
     done
     echo
     if [ "$2" = 4 ]; then
-      text "Remove the USB drive when this screen goes black, not before. Then the PC downloads your tools for 10 to 30 minutes. The screen shows each step."
+      text "Remove the USB drive when this screen goes black, not before. Then the PC downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
     else
-      text "This takes a few minutes. Leave the USB drive in, and do not turn the PC off."
+      text "This takes about 5 minutes. Leave the USB drive in, and do not turn the PC off."
     fi
     printf '\n  %s\n' "${gray}The log is on Alt+F1, and Alt+F8 comes back here.$off"
   } | show
