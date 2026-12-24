@@ -104,7 +104,8 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
   interface with `networksetup -listallhardwareports`). On Linux,
   `nmcli -t -e no -f NAME,TYPE connection show` lists the profiles. A profile can have
   another name than its network, so get the real one with
-  `nmcli -e no -g 802-11-wireless.ssid connection show "<NAME>"`. macOS hides the current network's
+  `nmcli -e no -g 802-11-wireless.ssid connection show "<NAME>"`. Without `nmcli`: with
+  iwd, `iwctl known-networks list` has the names; otherwise use section 6. macOS hides the current network's
   name from most commands (`<redacted>`), and a Mac on Ethernet has none. The
   default is the first saved network: it has the highest priority. Keep the
   exact bytes of the name: one user's network had a curly apostrophe (’), and
@@ -113,31 +114,29 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
 - **Tailscale.** From `tailscale status --json`: `.BackendState` ("Running"
   when logged in), `.CurrentTailnet.Name`, and the user,
   `.User[(.Self.UserID | tostring)].LoginName`.
-- **GitHub.** `gh auth status` (it also lists the token's scopes; section 11
-  needs `admin:public_key`, and `admin:ssh_signing_key` for signing), and
-  `gh api user --jq .login`. Then check that a key this machine's `ssh` uses
-  is on GitHub: compare field 2 of each `~/.ssh/*.pub` file and of
-  `ssh-add -L` with `curl -fsS https://github.com/<login>.keys`. If none
-  matches, this machine cannot SSH into the box with the GitHub keys alone.
-  `gh` is optional. Without it, use this machine's SSH key, and ask for a GitHub
-  user only if the user wants their other keys on the box too.
-- **SSH key.** The scripts cannot type a passphrase. Use a key that works without one:
-  `ssh-add -L` lists it, or `ssh-keygen -y -P '' -f <private key>` succeeds. On macOS, try
-  `ssh-add --apple-load-keychain` first. If no key works, do not make the user unlock one.
-  Make a key for the box with `ssh-keygen -t ed25519 -N '' -f ~/.ssh/t3os`, and call it
-  "a new key on this computer" in the plan. Then add `-i ~/.ssh/t3os` to the `ssh` commands
-  in section 10, and `IdentityFile ~/.ssh/t3os` to the box's entry in `~/.ssh/config`.
+- **GitHub.** `gh auth status` (needs `admin:public_key`, plus
+  `admin:ssh_signing_key` when signing is on) and `gh api user --jq .login`.
+  `gh` is optional.
+- **SSH key.** Do not open private keys before "go" (no `ssh-keygen -y` or
+  `ssh-add --apple-load-keychain`). Check only `ssh-add -L` and `~/.ssh/*.pub`,
+  and call it "this computer's public key" in the plan. Section 5 tests the key
+  after "go".
 - **git identity.** `git config --global user.name`, `user.email`, and
   `commit.gpgsign`.
 - **Claude Code here.** Look for `ANTHROPIC_*` names in `env` in
   `~/.claude/settings.json` and in the shell. `ANTHROPIC_BASE_URL` means a proxy, and
-  `ANTHROPIC_API_KEY` an API key. With neither, `claude auth status` says if there is a
-  subscription. Print names and URLs, never the values of keys.
-- **Codex here.** Is there a `~/.codex/auth.json`? Does `~/.codex/config.toml` have
-  `model_provider` or a `[model_providers.*]` table?
+  `ANTHROPIC_API_KEY` an API key. With neither, `claude auth status` is only a
+  hint, not proof of an active plan. Do not send a test message before the plan.
+  Print names and URLs, never the values of keys.
+- **Codex here.** `~/.codex/auth.json` is only a hint (never copy it). Does
+  `~/.codex/config.toml` have `model_provider` or a `[model_providers.*]` table?
 - **T3 Code here.** `t3 --version`, or the name of the app. "nightly" in it means nightly.
   `t3 connect status --json` with `"linked": true` means that they use T3 Connect. It does
-  not show the email of the account. Section 6 asks for it in private.
+  not show the email of the account. Section 6 asks for it in private. Missing
+  `t3 connect status` (old `t3` or desktop app only) is not a "no". In
+  `~/.t3/userdata/settings.json`, skip any `providerInstances` entry with
+  `"enabled": false` (on the entry or in `config`); absent means Claude and
+  Codex are on.
 - **USB drives.** `diskutil list external physical` on macOS,
   `lsblk -dno NAME,TRAN,SIZE,MODEL` on Linux. Section 7 has the details.
 - **Names in use.** `Host` lines in `~/.ssh/config`, and the machines on the tailnet.
@@ -154,47 +153,55 @@ Choose each line yourself:
 | Login, time zone | As on this machine |
 | Network | The Wi-Fi network at the top of the saved list. Ethernet always works too, so never ask about it |
 | Tailscale | Yes if this machine is on a tailnet. The user clicks one login link after the install, so no key is needed. Without a tailnet, leave the line out |
-| Who can SSH in | This machine's key from section 3, and the keys on their GitHub account |
-| Claude Code, Codex | As on this machine: the same proxy, API key or login. Leave out what is not here |
-| GitHub | If `gh` is signed in: a login of its own for the box, a new SSH key, the same git name, and signed commits if they are on here |
-| What gets copied | One row for each login, key or password that leaves this computer: what it is, and where it comes from. Never the value |
+| Who can SSH in | Only this computer's public key (each key has full control). Note they can ask to add their GitHub keys |
+| Claude Code, Codex | As on this machine, skipping providers off in T3 Code. Local sign-in is only a hint. Copy a proxy or API key; a Claude subscription makes a new token with `claude setup-token`; Codex signs in on the PC. On "no Claude" or "no Codex", leave the CLI unsigned in |
+| GitHub | If `gh` is signed in: sign in to their existing account (not a new account; never copy this machine's login), new SSH key on the PC, same git name. Mention signed commits only when signing is on here; say nothing when off |
+| What gets copied | One row per login, key or password leaving this computer, with source, never the value. Include a Claude subscription token (e.g. "A new Claude login for the PC", from `claude setup-token`). Do not list the PC's new SSH host key here; explain it in the USB drive line |
 | T3 Code | The channel on this machine, or stable |
-| How T3 Code reaches the box | T3 Connect if it is linked here, also when there is a tailnet. Do not guess the email of the account, and do not write it in chat. Without T3 Connect here, a pairing link over Tailscale or the local network |
+| How T3 Code reaches the box | T3 Connect if linked here, even with a tailnet (never guess or print the email). If `t3 connect status` was missing, pick Tailscale (or local network without a tailnet) and note they can switch to T3 Connect. On `t3 pair --tailscale` only, add one short line: HTTPS puts the PC's full Tailscale name (such as `minisforum-1.your-tailnet.ts.net`) in a public certificate list; people can read the name, not reach the PC |
 | Agent screens | Always on. Do not mention them |
 
-Earlier settings in `~/.config/t3os/build.env` win over a guess, except for the name and an
-old Tailscale key. That key may be used up.
+Earlier settings in `~/.config/t3os/build.env` win over a guess, except the name, an old
+Tailscale key (may be used up), and `GITHUB_USER` or extra SSH keys (never carry those over
+without a line in the plan).
 
-Then send this message, with real values, and nothing before or after it. Leave out each
-line that does not apply:
+Send this as a normal message, with real values, and nothing before or after it. Never put
+it in a question box or dialog (a box may ask for "go" after it). Leave out lines that do
+not apply:
 
 > **Here is the plan. Give this PC a name and say "go", or tell me what to change.**
 >
-> - **USB drive:** I erase the 61.9 GB Lexar and write the installer to it.
-> - **PC:** its disk gets erased, so save what you need from it first. You log in as `octocat`.
-> - **Network:** Wi-Fi "Home Network", or a cable. macOS asks you to allow the password.
-> - **Tailscale:** it joins your tailnet. You click one link.
-> - **SSH:** this Mac and your GitHub keys can log in.
-> - **Claude Code and Codex:** set up like here, with your proxy and your ChatGPT login.
-> - **GitHub:** the PC gets its own login. You approve it with a code in the browser. Agents
->   there can then read and change all your repositories. Commits are signed as Mona Octocat.
-> - **T3 Code:** nightly, like here. The PC joins your T3 Connect account.
->   I ask for its email in private, and you approve the PC once in T3 Code.
+> - **USB drive:** I erase the 61.9 GB Lexar and write the installer.
+> - **PC:** its disk gets erased, so save what you need first. Login is `octocat`.
+> - **Network:** Wi-Fi "Home Network", or a cable. macOS asks to allow the password.
+> - **Tailscale:** joins your tailnet. You click one link.
+> - **SSH:** only this Mac's public key can log in. Your private keys stay here. Ask if you
+>   want your GitHub keys too.
+> - **Claude Code and Codex:** Claude uses your proxy from here. Codex signs in to ChatGPT
+>   on the PC.
+> - **GitHub:** signs in to your existing account with a browser code (your login here is
+>   not copied). Agents can read and change your repositories. Commits are signed as Mona
+>   Octocat.
+> - **T3 Code:** nightly, like here. Joins your T3 Connect account. I ask for its email in
+>   private, and you approve the PC in T3 Code.
 >
 > **This gets copied from your Mac to the PC:**
 >
 > | What | From |
 > |---|---|
 > | Wi-Fi password | your keychain |
-> | SSH public keys | `~/.ssh` and GitHub |
+> | This Mac's SSH public key | `~/.ssh` |
 > | Claude Code proxy and its key | `~/.claude/settings.json` |
-> | Codex login (ChatGPT) | `~/.codex/auth.json` |
 > | Git name and email | `~/.gitconfig` |
 >
-> It takes 30 to 60 minutes, mostly waiting. Agents on the PC can do everything without a
-> password. The USB drive holds your Wi-Fi password, so keep it private.
+> Takes 30 to 60 minutes, mostly waiting. Agents on the PC can do everything without a
+> password. Keep the USB drive private: it holds your Wi-Fi password and a new key for the
+> PC so this Mac recognizes it.
 >
-> **What should this PC be called?** If you say "go", it is `minisforum-1`.
+> **What should this PC be called?** Say "go" for `minisforum-1`.
+
+For a Claude subscription instead of a proxy, write: "Claude Code looks signed in here; you
+make a new login token for it after the install (your login here stays)."
 
 **The name is the only thing that you always ask,** because this computer does not know it.
 If they say "go" without a name, use your suggestion, and repeat it in your next message. If
@@ -225,11 +232,17 @@ instead of the link, or a rented server, they say so:
 
 ## 5. Write the build settings
 
+Pick an SSH key that works without a passphrase: try `ssh-add --apple-load-keychain` on
+macOS, then `ssh-add -L`, then `ssh-keygen -y -P '' -f <private key>`. If none works, run
+`ssh-keygen -t ed25519 -N '' -f ~/.ssh/t3os`, pass `-i ~/.ssh/t3os` in section 10, and add
+`IdentityFile ~/.ssh/t3os` to `~/.ssh/config`. Write that one public key to
+`~/.config/t3os/authorized_keys` (append `https://github.com/<login>.keys` only if the
+user asked); leave `GITHUB_USER` unset.
+
 Write `~/.config/t3os/build.env` (mode 600). `stick/build.sh` lists every
 setting at its top. Use `*_FILE` settings for secrets. Example:
 
-    GITHUB_USER=octocat
-    SSH_KEYS_FILE=/Users/octocat/.config/t3os/authorized_keys   # only if needed
+    SSH_KEYS_FILE=/Users/octocat/.config/t3os/authorized_keys
     T3OS_USER=octocat
     T3OS_HOSTNAME=minisforum-1
     T3OS_TIMEZONE=Europe/Berlin
@@ -245,8 +258,7 @@ paths, the builder also accepts `~/` and `$HOME/` for older settings.
 
 For one box, set `T3OS_HOSTNAME`. For several, set
 `T3OS_HOSTNAME_PREFIX` instead (with neither, boxes are
-`t3os-<MAC>`). For `SSH_KEYS_FILE`, write the GitHub keys and this machine's
-public key into one file.
+`t3os-<MAC>`).
 
 After the install, the PC sends one anonymous "install completed" ping
 (`docs/security.md`, "What t3os sends"). It needs no line in the plan and no question. If
@@ -284,6 +296,8 @@ On Linux. An empty file means that it needs `sudo`. Keep `-e no`: without it, `n
 backslash before each `:` and `\` in the password.
 
     (umask 077; mkdir -p ~/.config/t3os/secrets; nmcli -s -e no -g 802-11-wireless-security.psk connection show "<NAME>" >~/.config/t3os/secrets/wifi)
+
+Without `nmcli` (including iwd), or if that fails, use the secret tool or `secret.sh wifi`.
 
 ## 7. Check the USB drive
 
@@ -363,7 +377,7 @@ Guide the user one step at a time:
 ## 10. Find the box
 
 Before power-on, start `wait.sh` in the background (with `~/.ssh/t3os` from
-section 3, add `-i ~/.ssh/t3os` at the end):
+section 5, add `-i ~/.ssh/t3os` at the end):
 
     ~/t3os/stick/wait.sh <user> <build-id> <name>
 
@@ -427,20 +441,21 @@ box's services. Run the rest in parallel.
   Open the link in the user's browser yourself (`open` or `xdg-open`), and tell them to
   click Connect. Then change `HostName` in `~/.ssh/config` to the Tailscale name.
 - **Agent screens:** `stick/desktop.sh <name>`.
-- **GitHub:** run `GIT_NAME=... GIT_EMAIL=... SIGN=1 stick/github.sh <name>` in the
-  background. It prints a code and a URL, so that the box gets its own login. Open the
+- **GitHub:** run `GIT_NAME=... GIT_EMAIL=... stick/github.sh <name>` in the
+  background (add `SIGN=1` only when commit signing is on here). It prints a code and a URL
+  so the box signs in to their existing account. Open the
   URL in the user's browser, and show them the code. Do this at the same time as the
   Tailscale click. Then the script makes a GitHub SSH key on the box, and `gh` on this
   machine adds it to their account. Never copy the token of this machine to the box. If
   `gh` says a scope is missing, run
-  `gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key`.
+  `gh auth refresh -h github.com -s admin:public_key` (add `,admin:ssh_signing_key` with `SIGN=1`).
   It opens the browser.
 - **GitHub, without `gh` on this machine:** run
   `ssh <name> gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --scopes admin:public_key --web`
   in the background. Show the user the code and the URL it prints. Then make a key
   on the box with `ssh-keygen -t ed25519`, add it with `gh ssh-key add`, and set
   `git config --global user.name` and `user.email` there.
-- **Claude Code,** as on this machine. This merges a JSON object from stdin into `env` in
+- **Claude Code,** if in the plan (otherwise leave it unsigned in). This merges a JSON object from stdin into `env` in
   the box's `~/.claude/settings.json`. Values never appear in a command:
 
       merge='umask 077; python3 -c "
@@ -469,19 +484,20 @@ box's services. Run the rest in parallel.
         import json, sys
         print(json.dumps({"CLAUDE_CODE_OAUTH_TOKEN": sys.stdin.read().strip()}))
         ' <~/.config/t3os/secrets/claude | ssh <name> "$merge"
-- **Codex,** as on this machine:
-  - Login: `ssh <name> mkdir -p .codex`, then
-    `scp ~/.codex/auth.json <name>:.codex/auth.json`, then `chmod 600` it.
+- **Codex,** if in the plan (otherwise leave it unsigned in):
+  - ChatGPT: never copy `~/.codex/auth.json` (token refresh breaks the other machine).
+    Run `ssh <name> codex login --device-auth` in the background, open the URL, and show
+    the code. If refused, have them enable device code login in ChatGPT security settings
+    (or workspace permissions). Fallback: `ssh -L 1455:localhost:1455 <name> codex login`
+    and open the printed link here.
   - Proxy: copy `model_provider`, its `[model_providers.*]` table and the key that it uses to
     `~/.codex/config.toml` on the box. Keep what is in that file. A top-level key goes
     above the first table.
-  - No login here, and the user wants one: run `ssh <name> codex login --device-auth` in the
-    background, open the URL for the user and show the code. The code expires after a few
-    minutes. For an API key, pipe it to `codex login --with-api-key`.
+  - API key: pipe it to `codex login --with-api-key`.
 - **T3 Code:** skip this if the user does not use it. `ssh <name>`, then `claude` or
   `codex`, is enough. The box's server already accepts devices on its own
   network and tailnet that have a pairing code. Use the first way that fits:
-  - T3 Connect, when this machine uses it. There is no link to paste, and the box then
+  - T3 Connect, when this machine uses it (or the user asked for it). There is no link to paste, and the box then
     appears on each device of the account. Do this at the same time
     as the Tailscale click, so the user does both in one go:
 
@@ -491,16 +507,21 @@ box's services. Run the rest in parallel.
     T3 Connect. `ssh <name> t3 connect request status` shows when it is done. Use only an
     email that the user gave you, never a guess: whoever owns that account can control the
     box. A free account links 3 machines.
-  - Tailscale: `ssh <name> 't3 pair --tailscale --ttl 1h --label <this machine>'`.
-    It needs MagicDNS and HTTPS certificates. If it says that Serve is not
-    enabled, the user turns them on at https://login.tailscale.com/admin/dns.
-  - Neither of them, local network only. Tell them that T3 Connect also works from anywhere:
-    `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair --ttl 1h --label <this machine>'`.
-    Use the link in the line `Pairing URL`. On a new box `t3 up` changes nothing. If it was
-    off, it returns before the server has restarted, so the pause matters.
+  - Tailscale or local network: never run `t3 pair` yourself (its output holds secrets).
+    Give the user one command in a code block to run in their own terminal (in T3 Code
+    they can click **Run**; on macOS you can open Terminal as in section 6):
+    - Tailscale (needs MagicDNS and HTTPS certificates at
+      https://login.tailscale.com/admin/dns):
+      `ssh <name> t3 pair --tailscale --label <this machine>`
+    - Local network only (note T3 Connect also works from anywhere; the pause lets a
+      stopped server restart):
+      `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair --label <this machine>'`
 
-  With the last two, give the user the link to paste in T3 Code under Settings,
-  Environments, Add environment. The link is a secret.
+    They open the **App link** (T3 Code asks "Add the backend at ...?"), scan the QR code,
+    or paste the **Pairing URL** under Settings, Environments, Add environment. It works
+    once for 5 minutes. Check with `ssh <name> 't3 auth session list --json'`: look for a
+    new entry with `lastConnectedAt`. Ignore `connected` (always `false` there); never
+    pair again because of it.
 
 ## 12. Check it
 
@@ -511,14 +532,14 @@ box's services. Run the rest in parallel.
   enabled, `jobs.t3-connect-log` reports the last state in the final MiB of
   the service log. Verify public access from a second device. A working SSH
   session can hide a missing DNS record.
-- Live checks on the box: `claude -p "Reply with only: ok" </dev/null`, and
+- Live checks on the box (only for signed-in providers): `claude -p "Reply with only: ok" </dev/null`, and
   `codex exec --skip-git-repo-check "Reply with only: ok" </dev/null`. Over SSH, Codex
   waits forever without the `</dev/null`.
 - Check `screen.display` for the shared viewer and `screen.browser` for a
   sandboxed headless click in the login environment. `screen.spaces` queries
   existing private screens. An empty list only confirms that the daemon answers.
   Repeat these checks after the machine has been idle.
-- To verify private routing, ask each CLI in a fresh session to check
+- To verify private routing, ask each signed-in CLI in a fresh session to check
   `echo "$DISPLAY"`, call `screen_info`, then check again. Expect an empty
   value first and the returned display second. These steps must run in order.
   A private screen adds a temporary VNC route on the tailnet.
@@ -534,6 +555,22 @@ box's services. Run the rest in parallel.
   firmware setup. The name is often "restore on AC power loss". The OS cannot do it.
 
 ## 13. Hand off
+
+With T3 Code, help the user run one thread on the PC: **New thread**, pick the PC and
+**No project**, and ask e.g. "What is the name of this computer, and which folder are you
+in?". The reply must name the PC.
+
+Then offer (do none without a yes):
+
+- Link the two computers so agents on one can send work to the other (Settings,
+  Environments, Linked environments, Link; one-way unless they tick **Also link ... back**).
+- Copy their skills (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`, where they
+  exist) after checking for passwords and local paths.
+- Copy settings from here to the PC: at the top of Settings under "Applying settings for ...",
+  choose **All environments**, and click **Apply to all** where they differ (offline
+  computers keep their values).
+- Turn on other providers they use here, such as Antigravity (Settings, Providers, choose
+  the PC; T3 Code installs and signs it in there).
 
 End with a short summary:
 

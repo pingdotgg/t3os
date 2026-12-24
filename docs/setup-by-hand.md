@@ -108,8 +108,8 @@ It asks for the password of your computer. Wait for `wrote and verified`.
 5. If the disk is empty, the install starts after 5 seconds. If not, it stops and
    names the disk. Then restart, press a key during the countdown, and choose the
    entry with **ERASE**. It works only with one internal disk.
-6. The PC installs for about 5 minutes and restarts. Take out the stick when you see
-   the big t3os sign. If you pull it out earlier, the install stops with an error.
+6. The PC installs for about 5 minutes and restarts. Take out the stick when the screen
+   goes black, not before. If you pull it out earlier, the install stops with an error.
 7. It now downloads and installs the tools. This usually takes 5 to 15 minutes,
    longer on a slow network (10 to 30 minutes without the package layer). The screen
    shows each step. At the end it says `ready`, and the PC restarts one more time.
@@ -159,6 +159,11 @@ ssh -t t3os codex login --device-auth
 ssh -t t3os gh auth login --hostname github.com --git-protocol ssh --web
 ```
 
+If OpenAI refuses device code login for Codex, turn on device code login in your ChatGPT
+security settings (or workspace permissions), or run
+`ssh -L 1455:localhost:1455 t3os codex login` and open the link it prints on this
+computer. Do not copy `~/.codex/auth.json` from another computer.
+
 If you use GitHub, also set the name for your commits:
 
 ```sh
@@ -171,18 +176,21 @@ Choose one:
 
 | How you want to reach it | Command |
 |---|---|
-| Tailscale | `ssh t3os 't3 pair --tailscale --ttl 1h'` |
+| Tailscale | `ssh t3os t3 pair --tailscale` |
 | [T3 Connect](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md): from anywhere, with a T3 account | `ssh t3os t3 connect --for you@example.com` |
-| Your own network only | `ssh t3os 't3 up --lan --yes; sleep 10; t3 pair --ttl 1h'` |
+| Your own network only | `ssh t3os 't3 up --lan --yes; sleep 10; t3 pair'` |
 
 - **T3 Connect** prints a code. In T3 Code, open your account menu, then **T3
   Connect**, and approve the same code. Check your email address in the command.
   Whoever owns that account can control the PC. A free account links 3 machines.
-- **The other two** print a link. In T3 Code, open **Settings → Environments → Add
-  environment** and paste it. The link is a password. Do not share it. If you see two
-  links, use the one after `Pairing URL`.
+- **The other two** print a QR code, an **App link**, and a **Pairing URL**. Open the
+  **App link** (T3 Code asks "Add the backend at ...?"), scan the QR code with your phone,
+  or paste the **Pairing URL** under **Settings → Environments → Add environment**. The
+  link works once and for 5 minutes. Treat it as a password and do not share it.
 - **Tailscale** needs MagicDNS and HTTPS certificates. Turn both on at
-  <https://login.tailscale.com/admin/dns>. Then open the PC in the
+  <https://login.tailscale.com/admin/dns>. HTTPS certificates put the PC's full Tailscale
+  name (such as `t3os.your-tailnet.ts.net`) in a public certificate list; people can read
+  the name there, but cannot reach the PC. Then open the PC in the
   [admin console](https://login.tailscale.com/admin/machines) and choose **Disable key
   expiry**. If you do not, the PC leaves your tailnet after 180 days.
 

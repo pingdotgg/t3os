@@ -28,7 +28,10 @@ Never sign in to your email, your bank or your password manager on this PC.
 - **T3 Code** accepts connections from your own network and your tailnet, on port 3773.
   Each device needs a pairing code. On your own network the connection is plain HTTP, so
   somebody on the same network could read it. In an office or a dorm, turn this off with
-  `ssh t3os t3 up --no-lan`, and use Tailscale or T3 Connect.
+  `ssh t3os t3 up --no-lan`, and use Tailscale or T3 Connect. Pairing over Tailscale HTTPS
+  (`t3 pair --tailscale`) puts the PC's full Tailscale name (such as
+  `t3os.your-tailnet.ts.net`) in a public certificate list; people can read the name
+  there, but cannot reach the PC.
 - Password login over SSH is off. Login at the PC's own keyboard is locked, unless
   you set a password.
 
@@ -57,7 +60,8 @@ The rules are in `/etc/t3os/firewall.nft` on the PC.
 
 The stick, the ISO file and the folder `stick/.cache` hold:
 
-- the private SSH host key of the PC
+- a new private SSH host key made for the PC so your computer recognizes it (your own
+  private SSH keys stay on your computer)
 - your Wi-Fi password and your Tailscale key, if you gave them
 
 Keep them private. Do not upload the ISO. When you no longer need the stick, write
@@ -80,12 +84,15 @@ Logins are plain files in your home folder: Claude Code, Codex, GitHub and T3
 Code. **The disk is not encrypted.** Without a password at start, the PC can
 restart when nobody is there. The price is that a thief can read the disk.
 
-The PC gets its own GitHub login, which you approve in the browser. It is not a copy of the
-one on your computer. It can read and write all repositories that you can.
+The PC signs in to your existing GitHub account, with a sign-in of its own that you
+approve in the browser. It does not copy the login from your computer. It can read and
+write all repositories that you can.
 
-The setup agent copies other logins only if you use them on your computer: the proxy or API
-key of Claude Code, and the login of Codex. The plan lists what gets copied before you say
-"go", and `stick/build.sh` prints what goes on the USB drive.
+The setup agent copies a proxy or API key if you use one here. For a Claude subscription,
+you generate a new token on your computer with `claude setup-token` and send it to the PC;
+your own Claude login stays here. Codex signs in on the PC itself, so `~/.codex/auth.json`
+is never copied. The plan lists what leaves this computer before you say "go", and
+`stick/build.sh` prints what goes on the USB drive.
 
 ## What t3os sends
 

@@ -5,7 +5,9 @@ start with `bin/` or `stick/` run on your own computer, in the `~/t3os` folder.
 
 ## Give it work
 
-- **T3 Code:** choose the PC as the environment when you start a thread.
+- **T3 Code:** click **New thread**, pick the PC as the environment, and choose a
+  project or **No project** (needs no repository). For a quick check, ask "What
+  is the name of this computer, and which folder are you in?".
 - **SSH:** run `ssh t3os`, then `claude` or `codex`. Start `tmux` first if the work
   must go on after you close the connection.
 
@@ -14,6 +16,19 @@ Keep projects in `~/Code` on the PC.
 To open a web server that an agent started, use the **Servers** list of the thread
 in T3 Code. Without T3 Code, run `ssh -L 3000:localhost:3000 t3os` and open
 <http://localhost:3000>.
+
+Optional setup in T3 Code:
+
+- **Link computers:** open **Settings → Environments → Linked environments → Link**
+  so agents on one computer can send work to the other (one-way unless you tick
+  **Also link … back**).
+- **Copy settings:** at the top of Settings under **Applying settings for …**, choose
+  **All environments**, then **Apply to all** where computers differ (offline
+  computers keep their values).
+- **More providers:** open **Settings → Providers**, choose the PC, and turn on
+  providers such as Antigravity. T3 Code installs and signs them in there.
+- **Skills:** copy your skills from `~/.claude/skills`, `~/.codex/skills`, or
+  `~/.agents/skills` to the PC after checking them for passwords and local paths.
 
 ## Watch an agent
 
