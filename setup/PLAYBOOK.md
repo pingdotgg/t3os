@@ -135,8 +135,8 @@ Run these checks in parallel. They take seconds. Section 4 turns them into the p
   not show the email of the account. Section 6 asks for it in private. Missing
   `t3 connect status` (old `t3` or desktop app only) is not a "no". In
   `~/.t3/userdata/settings.json`, skip any `providerInstances` entry with
-  `"enabled": false` (on the entry or in `config`); absent means Claude and
-  Codex are on.
+  `"enabled": false` (on the entry or in `config`); if `providerInstances` or
+  an entry is missing, Claude and Codex are on.
 - **USB drives.** `diskutil list external physical` on macOS,
   `lsblk -dno NAME,TRAN,SIZE,MODEL` on Linux. Section 7 has the details.
 - **Names in use.** `Host` lines in `~/.ssh/config`, and the machines on the tailnet.
@@ -233,7 +233,8 @@ instead of the link, or a rented server, they say so:
 ## 5. Write the build settings
 
 Pick an SSH key that works without a passphrase: try `ssh-add --apple-load-keychain` on
-macOS, then `ssh-add -L`, then `ssh-keygen -y -P '' -f <private key>`. If none works, run
+macOS, then `ssh-add -L`, then `ssh-keygen -y -P '' -f <private key>`. If none works,
+reuse `~/.ssh/t3os` if it exists (never overwrite it), else run
 `ssh-keygen -t ed25519 -N '' -f ~/.ssh/t3os`, pass `-i ~/.ssh/t3os` in section 10, and add
 `IdentityFile ~/.ssh/t3os` to `~/.ssh/config`. Write that one public key to
 `~/.config/t3os/authorized_keys` (append `https://github.com/<login>.keys` only if the
@@ -578,9 +579,9 @@ End with a short summary:
 - What works, and what does not.
 - To add another box with a name prefix, repeat sections 9 to 12 with the
   same drive. Keep the build ID with the setup log.
-- The drive holds the Wi-Fi password, the Tailscale key, and the box's SSH
-  host key. Keep it private, or write over it. The same secrets are in
-  `~/.config/t3os/secrets/`, `~/t3os/stick/.cache/t3os-*.iso` and
+- The drive holds the box's SSH host key, plus any Wi-Fi password or Tailscale
+  key you put on it (name only what is on it). Keep it private, or write over it. The
+  same secrets are in `~/.config/t3os/secrets/`, `~/t3os/stick/.cache/t3os-*.iso` and
   `~/t3os/stick/.cache/stage/`. If no more boxes will come, offer to delete these.
   If the Tailscale key is reusable, tell the user to revoke it then.
 - Keep settings in `~/.config/t3os/`. For an existing box, follow
