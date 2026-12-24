@@ -13,8 +13,12 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 user=${1:?usage: wait.sh <user> <build-id> [<name> [<ssh option>...]]}
 build=${2:?usage: wait.sh <user> <build-id> [<name> [<ssh option>...]]}
-name=${3:-}
-shift $(($# < 3 ? $# : 3))
+shift 2
+name=''
+if (($#)) && [[ $1 != -* ]]; then # no host name starts with "-", so that is an ssh option
+  name=$1
+  shift
+fi
 known=${T3OS_HOME:-$HOME/.config/t3os}/known_hosts
 
 # One line for each fact: the build ID, the name, the step on its screen, and "restarted"

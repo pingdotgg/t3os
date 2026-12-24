@@ -197,7 +197,7 @@ class SecretTests(unittest.TestCase):
 class WaitTests(unittest.TestCase):
     """wait.sh against a PC that is a list of answers, one for each try."""
 
-    def wait(self, *answers, name="box"):
+    def wait(self, *answers, args=("box", "-i", "key")):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             for number, answer in enumerate(answers):
@@ -208,7 +208,7 @@ dirname() { echo "$TMP"; }
 sleep() { ((SECONDS += 200)); }
 """
             (tmp / "ssh").write_text("""#!/bin/bash
-[[ " $* " == *" -i key "* ]] || exit 1
+[[ " $* " == *" -i key "* || $NO_KEY ]] || exit 1
 address=${*: -2:1}
 n=$(cat n 2>/dev/null || echo 0)
 [[ -s answer$n ]] || { echo $((n + 1)) >n; exit 255; }
@@ -220,8 +220,8 @@ sed 1d "answer$n"
             (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n')
             (tmp / "find.sh").chmod(0o755)
             script = mocks + (STICK / "wait.sh").read_text()
-            return subprocess.run(["bash", "-c", script, "wait", "sam", "build-1", name, "-i", "key"],
-                                  env={"TMP": str(tmp), "HOME": str(tmp), "PATH": f"{tmp}:{os.environ['PATH']}"}, capture_output=True, text=True)
+            return subprocess.run(["bash", "-c", script, "wait", "sam", "build-1", *args],
+                                  env={"NO_KEY": "" if "key" in args else "1", "TMP": str(tmp), "HOME": str(tmp), "PATH": f"{tmp}:{os.environ['PATH']}"}, capture_output=True, text=True)
 
     def test_it_follows_the_steps_and_a_new_address_until_the_last_restart(self):
         result = self.wait("192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n", "192.0.2.5\nbuild-1\nbox\ninstalling packages\n",
@@ -244,9 +244,15 @@ sed 1d "answer$n"
                 self.assertIn(step, result.stdout.splitlines()[-2])
                 self.assertEqual(result.stdout.splitlines()[-1], "ready: 192.0.2.5")
 
+    def test_the_name_and_the_ssh_options_can_be_left_out(self):
+        for args in ((), ("box",), ("-i", "key"), ("", "-i", "key")):
+            with self.subTest(args=args):
+                result = self.wait("192.0.2.5\nbuild-1\nbox\ninstalling\n", *["192.0.2.5\nbuild-1\nbox\nready: x\nrestarted\n"] * 2, args=args)
+                self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.5"), result.stdout + result.stderr)
+
     def test_without_a_name_it_does_not_take_a_pc_that_was_ready_before(self):
         old, new = "192.0.2.5\nbuild-1\nbox-1\nready: x\nrestarted\n", "192.0.2.9\nbuild-1\nbox-2\nready: x\nrestarted\n"
-        result = self.wait(old, old, new.replace("restarted\n", ""), new, name="")
+        result = self.wait(old, old, new.replace("restarted\n", ""), new, args=("-i", "key"))
         self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
 
     def test_it_leaves_a_pc_that_gets_another_name(self):
@@ -254,7 +260,7 @@ sed 1d "answer$n"
         first, second = "192.0.2.5\nbuild-1\n", "192.0.2.9\nbuild-1\nbox\nready: x\nrestarted\n"
         # Without a name, it stays with the first one that it sees, also when another PC gets the address.
         result = self.wait(first + "box\ninstalling\n", first + "box\ninstalling\n", *[first + "other\nready\nrestarted\n"] * 4,
-                           second, second, name="")
+                           second, second, args=("-i", "key"))
         self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
         result = self.wait(first + "t3os\nfirst boot pending\n", *[first + "other\nready\nrestarted\n"] * 4, second, second)
         self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
