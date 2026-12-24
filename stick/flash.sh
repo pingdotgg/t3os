@@ -125,8 +125,9 @@ else
 import os, subprocess, sys
 iso, dev, size = sys.argv[1:]
 fd = os.open(dev, os.O_WRONLY | os.O_EXCL)
-subprocess.run(["dd", f"if={iso}", "bs=4M", "status=progress", "oflag=direct", "conv=fsync"],
-               stdout=fd, check=True)
+write = ["dd", f"if={iso}", "bs=4M", "status=progress", "oflag=direct", "conv=fsync"]
+if subprocess.run(write, stdout=fd).returncode:
+    sys.exit(1)
 print("t3os: checking", flush=True)
 # cmp shows no progress, so a second dd feeds it.
 feed = subprocess.Popen(["dd", f"if={iso}", "bs=4M", "status=progress"], stdout=subprocess.PIPE)
