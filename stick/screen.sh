@@ -5,9 +5,10 @@
 #   screen.sh step N                        1 disks, 2 Ubuntu, 3 t3os, 4 restart
 #   screen.sh stop CODE TITLE TEXT [DO]...  yellow: nothing broke, the user has to act
 #   screen.sh failed                        red: the error-commands of autoinstall.yaml
+#   screen.sh detail                        prints what step 2 does right now
 #
 # A code never changes its meaning. People send a photo of it to their agent.
-# TERMINAL, STATE and LOG are for tests.
+# TERMINAL, STATE, LOG, MOUNTS and CASPER are for tests.
 set -u
 here=$(dirname "$0")
 tty=${TERMINAL:-/dev/tty8}
@@ -55,8 +56,27 @@ callout() { # <bar color> <code> <title> <text> [<what to do>]...
       "${gray}Code $code. The log is on Alt+F1, and Alt+F8 comes back here.$off"
   } | show
 }
+# Ubuntu's installer says nothing during its long copy, so look at what it does. It unpacks
+# these files with one rsync. Their full size is not written anywhere. It is about 2.6 times
+# as much, measured with 0.0.2.
+detail() {
+  if grep -q ' /target ' "${MOUNTS:-/proc/mounts}" && pgrep -x rsync >/dev/null; then
+    : >"$run/copied"
+    layers=${CASPER:-/cdrom/casper}/ubuntu-server-minimal
+    {
+      df -Pk /target | awk 'NR == 2 { print $3 * 1024 }'
+      stat -c %s "$layers.squashfs" "$layers.ubuntu-server.squashfs" "$layers.ubuntu-server.t3os.squashfs" 2>/dev/null
+    } | awk 'NR == 1 { now = $1; next } { all += $1 * 2.6 }
+      END { if (all < now) all = now; printf "Copying files: %.1f of about %.1f GB\n", now / 1e9, all / 1e9 }'
+  elif [ -e "$run/copied" ]; then
+    echo "Setting up the kernel and the boot loader"
+  else
+    echo "Preparing the disk"
+  fi
+}
 
 case ${1:-} in
+detail) detail ;;
 step)
   echo "$2" >"$run/step"
   i=0
@@ -68,6 +88,7 @@ step)
         printf '  %s\n' "${gray}[done]  $name$off"
       elif [ $i = "$2" ]; then
         printf '  %s\n' "${bold}[ >> ]  $name$off"
+        [ $i != 2 ] || echo # for `detail`, on line 10
       else
         printf '  %s\n' "[    ]  $name"
       fi
@@ -87,6 +108,11 @@ step)
     while [ ! -e "$run/stopped" ] && [ "$(cat "$run/step")" != 4 ]; do
       now=$(($(cut -d. -f1 /proc/uptime) - start))
       printf '%s' "${esc}[5;60H$pink_bar$(printf '%3d min %2d s' $((now / 60)) $((now % 60)))$off" >"$tty"
+      if [ "$(cat "$run/step")" = 2 ] && [ $((now % 2)) = 0 ]; then
+        text=$(detail)
+        [ "$(cat "$run/step")" != 2 ] || [ -e "$run/stopped" ] ||
+          printf '%s' "${esc}[10;11H$gray$(printf '%-60s' "$text")$off" >"$tty"
+      fi
       sleep 1
     done
   ) >/dev/null 2>&1 &

@@ -9,8 +9,9 @@
 #                             For an agent, after the user said yes to that disk.
 # Raw disk writes need root, and macOS only allows them from a terminal app,
 # so run it in Terminal (or similar), not from an agent's background shell.
-# It writes its result to stick/.cache/flash.status ("wrote and verified ..."
-# or "failed: ..."), so an agent can wait on that file.
+# It writes its progress ("writing: 34% of 4.1 GB", then "checking: ...") and its result
+# ("wrote and verified ..." or "failed: ...") to stick/.cache/flash.status, so an agent
+# can follow that file.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 isos=("$here"/.cache/t3os-*.iso) # build.sh keeps only the newest
@@ -37,6 +38,31 @@ confirm() { # <model and size>
     fail "not confirmed. Ask the user, then run: flash.sh $disk '${words[*]}'"
   fi
 }
+broken="the write or the check stopped with the error above. Try another USB port, or another drive"
+
+# Reads what dd says, and shows it as a percentage here and in the status file. The rest,
+# such as an error of cmp, goes to the terminal as it is.
+progress() { # <size of the ISO>
+  local phase=writing chunk line text end=
+  while IFS= read -r -d $'\r' chunk || [[ -n $chunk ]]; do
+    while IFS= read -r line; do
+      if [[ $line =~ ^[[:space:]]*([0-9]+)\ bytes ]]; then
+        text="$phase: $((BASH_REMATCH[1] * 100 / $1))% of $(($1 / 1000000000)).$(($1 / 100000000 % 10)) GB"
+        echo "$text" >"$status"
+        printf '\r%s ' "$text"
+        end=$'\n'
+      elif [[ $line == "t3os: checking" ]]; then
+        phase=checking
+        printf '%s' "$end"
+        end=
+      elif [[ -n $line && $line != *" records "* ]]; then
+        printf '%s%s\n' "$end" "$line"
+        end=
+      fi
+    done <<<"$chunk"
+  done
+  printf '%s' "$end"
+}
 
 if [[ $(uname -s) == Darwin ]]; then
   [[ $disk =~ ^disk[0-9]+$ ]] || fail "give a whole disk like disk14"
@@ -49,7 +75,12 @@ if [[ $(uname -s) == Darwin ]]; then
   size=$(stat -f %z "$iso")
   diskutil unmountDisk "/dev/$disk"
   # One sudo for write and check: a slow stick outlasts sudo's 5-minute cache.
-  sudo sh -c 'dd if="$1" of="/dev/r$2" bs=4m status=progress && sync && cmp -n "$3" "$1" "/dev/$2"' sh "$iso" "$disk" "$size"
+  # cmp shows no progress, so a second dd feeds it.
+  sudo bash -c 'set -eo pipefail
+    dd if="$1" of="/dev/r$2" bs=4m status=progress
+    sync
+    echo "t3os: checking"
+    dd if="$1" bs=4m status=progress | cmp -n "$3" - "/dev/$2"' bash "$iso" "$disk" "$size" 2>&1 | progress "$size" || fail "$broken"
   diskutil eject "/dev/$disk"
 else
   [[ $disk =~ ^[a-z]+$ && -b /dev/$disk ]] || fail "give a whole disk like sdb"
@@ -90,13 +121,18 @@ else
   [[ $current == "$info" ]] || fail "$dev changed while preparing to write"
   # Hold the disk exclusively while writing. This also catches mounts in
   # other namespaces and keeps verification in the same sudo session.
-  sudo python3 -I - "$iso" "$dev" "$size" <<'PYTHON'
+  sudo python3 -I - "$iso" "$dev" "$size" <<'PYTHON' 2>&1 | progress "$size" || fail "$broken"
 import os, subprocess, sys
 iso, dev, size = sys.argv[1:]
 fd = os.open(dev, os.O_WRONLY | os.O_EXCL)
 subprocess.run(["dd", f"if={iso}", "bs=4M", "status=progress", "oflag=direct", "conv=fsync"],
                stdout=fd, check=True)
-subprocess.run(["cmp", "-n", size, iso, dev], check=True)
+print("t3os: checking", flush=True)
+# cmp shows no progress, so a second dd feeds it.
+feed = subprocess.Popen(["dd", f"if={iso}", "bs=4M", "status=progress"], stdout=subprocess.PIPE)
+same = subprocess.run(["cmp", "-n", size, "-", dev], stdin=feed.stdout).returncode == 0
+feed.stdout.close()
+sys.exit(0 if feed.wait() == 0 and same else 1)
 PYTHON
   sudo eject "/dev/$disk" 2>/dev/null || true
 fi

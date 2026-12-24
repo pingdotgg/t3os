@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Follows a PC from the end of the installer until it is ready to use. Prints one line
+# for each new step, so an agent can run it in the background.
+#   stick/wait.sh <user> <build-id> [<name>] [<ssh option>]...
+# The build ID is in the last line of stick/build.sh. It tells this PC from your others,
+# because they can have the same SSH host key.
+# When the PC gets another address, for example at its last restart, this finds it again.
+# Ends with "ready: <address>". Exit code: 0 ready, 2 ready but something is missing,
+# 1 not ready after 90 minutes.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+user=${1:?usage: wait.sh <user> <build-id> [<name>] [<ssh option>]...}
+build=${2:?usage: wait.sh <user> <build-id> [<name>] [<ssh option>]...}
+name=${3:-}
+shift $(($# < 3 ? $# : 3))
+known=${T3OS_HOME:-$HOME/.config/t3os}/known_hosts
+
+# One line for each fact: the build ID, the name, the step on its screen, and "restarted"
+# after the last restart. systemd skips the first boot when `done` is there, so only then
+# its condition is "no". Until then the PC still has a restart to go.
+ask() { # <address> [<ssh option>]...
+  local address=$1
+  shift
+  ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile="$known" "$@" "$user@$address" '
+    cat /etc/t3os/build-id; hostname; sed -n "s/^  t3os: //p" /etc/issue
+    if [ -e /var/lib/t3os/done ] && [ "$(systemctl show -p ConditionResult --value t3os-firstboot)" = no ]; then
+      echo restarted
+    fi' 2>/dev/null </dev/null
+}
+say() { printf '%3d min  %s\n' $((SECONDS / 60)) "$*"; }
+
+address='' last='' misses=0 changed=$SECONDS warned=''
+say "waiting for the PC. It has no network while Ubuntu installs"
+while ((SECONDS < 5400)); do
+  if [[ -z $address ]]; then
+    for found in $("$here/find.sh" 2>/dev/null | cut -d' ' -f1); do
+      reply=$(ask "$found" "$@") || continue
+      { read -r its_build && read -r its_name; } <<<"$reply" || continue
+      # It is called t3os until first boot gives it its name.
+      [[ $its_build == "$build" && (-z $name || $its_name == "$name" || $its_name == t3os) ]] || continue
+      address=$found misses=0
+      say "found it at $address"
+      break
+    done
+  fi
+  if [[ -n $address ]]; then
+    if reply=$(ask "$address" "$@") && [[ ${reply%%$'\n'*} == "$build" ]]; then
+      misses=0
+      step=$(sed -n 3p <<<"$reply")
+      if [[ $step != "$last" ]]; then
+        say "$step"
+        last=$step changed=$SECONDS warned=''
+      fi
+      if [[ $reply == *$'\nrestarted' ]]; then
+        echo "ready: $address"
+        [[ $step != *incomplete* ]] || exit 2
+        exit 0
+      fi
+    elif ((++misses == 3)); then
+      say "it does not answer. It restarts, or it has a new address. Searching again"
+      address=''
+    fi
+  fi
+  if ((SECONDS - changed > 900)) && [[ -z $warned ]]; then
+    say "nothing new for 15 minutes. Look at the screen of the PC"
+    warned=1
+  fi
+  sleep 10
+done
+echo "wait: not ready after 90 minutes. Last step: ${last:-never found}" >&2
+exit 1

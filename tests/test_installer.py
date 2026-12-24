@@ -166,6 +166,27 @@ finish: subiquity/Late/run: Command returned non-zero exit status 1.
     def test_a_failure_keeps_the_screen_of_a_stop(self):
         self.assertIn("NO DISK", self.draw(("step", "1"), ("stop", "NO-DISK", "NO DISK", "None."), ("failed",)))
 
+    def test_the_ubuntu_step_says_what_it_does(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for name, size in (("", 1200), (".ubuntu-server", 160), (".ubuntu-server.installer", 900)):
+                with open(tmp / f"ubuntu-server-minimal{name}.squashfs", "wb") as file:
+                    file.truncate(size * 10**6)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "STATE": str(tmp), "CASPER": str(tmp), "MOUNTS": str(tmp / "mounts")}
+
+            def detail(mounts, rsync, used=0):
+                (tmp / "mounts").write_text(mounts)
+                for name, script in (("pgrep", f"exit {0 if rsync else 1}"), ("df", f"echo; echo /dev/x 9 {used * 10**6 // 1024} 9 1% /target")):
+                    (tmp / name).write_text(f"#!/bin/sh\n{script}\n")
+                    (tmp / name).chmod(0o755)
+                return subprocess.run(["sh", str(STICK / "screen.sh"), "detail"], env=env, check=True, capture_output=True, text=True).stdout
+            target = "/dev/mapper/a /target ext4 rw 0 0\n"
+            before = detail("", False)
+            self.assertEqual(detail(target, False), before)
+            self.assertIn("1.7 of about 3.5 GB", detail(target, True, 1700))  # not the files of the installer itself
+            self.assertIn("5.0 of about 5.0 GB", detail(target, True, 5000))
+            self.assertNotEqual(detail(target, False), before)
+
     def test_every_line_fits_on_a_screen_of_80_columns(self):
         long = "word " * 60
         for calls in ([("step", str(n))] for n in range(1, 5)), ([("step", "1"), ("stop", "A", "T", long, long, "If " + long)],):

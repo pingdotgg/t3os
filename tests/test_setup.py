@@ -69,6 +69,20 @@ PATH=/nonexistent
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("python3", result.stdout)
 
+    def test_the_status_file_follows_the_write_and_the_check(self):
+        text = (STICK / "flash.sh").read_text()
+        progress = text[text.index("progress() {"):text.index("\n}\n", text.index("progress() {")) + 3]
+        # What dd prints on Linux and on macOS, with half of 4.1 GB done, and then all of it.
+        linux = "\r2050000000 bytes (2.1 GB, 1.9 GiB) copied, 1 s, 41 MB/s", "\n19+1 records in\n4100000000 bytes (4.1 GB) copied, 2 s"
+        macos = "  2050000000 bytes (2.1 GB, 1.9 GiB) transferred 1.0s, 41 MB/s\r", "\n19+1 records out\n4100000000 bytes transferred in 2.0 secs"
+        for half, full in (linux, macos):
+            for said, last in ((half, "writing: 50% of 4.1 GB"), (half + full, "writing: 100% of 4.1 GB"),
+                               (half + full + "\nt3os: checking\n" + half, "checking: 50% of 4.1 GB")):
+                with self.subTest(said=said), tempfile.TemporaryDirectory() as tmp:
+                    subprocess.run(["bash", "-c", f"set -euo pipefail\nstatus={tmp}/status\n{progress}progress 4100000000"],
+                                   input=said, text=True, check=True, capture_output=True)
+                    self.assertEqual(Path(tmp, "status").read_text(), last + "\n")
+
     def test_finds_the_iso_that_build_made(self):
         result = self.flash("ok", built=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -177,6 +191,56 @@ class SecretTests(unittest.TestCase):
                 self.assertEqual(file.read_text() if file.exists() else None, saved)
                 self.assertEqual(result.returncode == 0, saved is not None)
                 self.assertNotIn("example.com", result.stdout + result.stderr)
+
+
+class WaitTests(unittest.TestCase):
+    """wait.sh against a PC that is a list of answers, one for each try."""
+
+    def wait(self, *answers, name="box"):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            for number, answer in enumerate(answers):
+                (tmp / f"answer{number}").write_text(answer)
+            mocks = """
+cd "$TMP"
+dirname() { echo "$TMP"; }
+sleep() { ((SECONDS += 200)); }
+ssh() {
+    [[ " $* " == *" -i key "* ]] || return 1
+    local address=${*: -2:1} n
+    n=$(cat n 2>/dev/null || echo 0)
+    [[ -s answer$n ]] || { echo $((n + 1)) >n; return 255; }
+    [[ $address == "sam@$(sed -n 1p "answer$n")" ]] || return 255
+    echo $((n + 1)) >n
+    sed 1d "answer$n"
+}
+"""
+            (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n')
+            (tmp / "find.sh").chmod(0o755)
+            script = mocks + (STICK / "wait.sh").read_text()
+            return subprocess.run(["bash", "-c", script, "wait", "sam", "build-1", name, "-i", "key"],
+                                  env={"TMP": str(tmp), "HOME": str(tmp), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+
+    def test_it_follows_the_steps_and_a_new_address_until_the_last_restart(self):
+        result = self.wait("10.0.0.5\nbuild-1\nt3os\nfirst boot pending\n", "10.0.0.5\nbuild-1\nbox\ninstalling packages\n",
+                           "10.0.0.5\nbuild-1\nbox\nready: ssh sam@box\n", "", "", "",
+                           "10.0.0.9\nbuild-1\nbox\nready: ssh sam@box\n", "10.0.0.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        said = [line.split("min  ")[-1] for line in result.stdout.splitlines()]
+        for text in ("installing packages", "ready: ssh sam@box"):
+            self.assertEqual(said.count(text), 1, said)
+        self.assertEqual(said[-1], "ready: 10.0.0.9")
+
+    def test_it_says_when_something_is_missing(self):
+        answer = "10.0.0.5\nbuild-1\nbox\nready, but dev tools incomplete\nrestarted\n"
+        self.assertEqual(self.wait(answer, answer).returncode, 2)
+
+    def test_it_does_not_take_another_pc(self):
+        for answer in ("10.0.0.5\nbuild-0\nbox\nready\nrestarted\n", "10.0.0.5\nbuild-1\nother\nready\nrestarted\n"):
+            with self.subTest(answer=answer):
+                result = self.wait(*[answer] * 40)
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("10.0.0.5", result.stdout)
 
 
 class DesktopTests(unittest.TestCase):
