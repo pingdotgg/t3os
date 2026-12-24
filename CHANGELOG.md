@@ -21,8 +21,8 @@ layout.
 
 ## v0.0.3
 
-Live progress during slow setup steps, a clearer setup flow, and a fix for false
-orphan warnings in the doctor.
+On an installed PC, this fixes false orphan warnings in `t3os doctor`. New installs
+also get live progress for slow steps and a clearer setup flow.
 
 ### On a box you already have
 
@@ -32,8 +32,8 @@ orphan warnings in the doctor.
   processes in a scope or in `t3code.service` are orphans
 - Do: install `/usr/local/bin/t3os-doctor`
 - Restarts: nothing
-- Check: `t3os doctor` shows `OK` for `jobs.orphans` when a dev server older than a
-  day runs in its own `.service` unit
+- Check: `t3os doctor` prints no `jobs.orphans` line for a dev server running in its
+  own `.service` unit. A leaked dev server still prints one
 
 ### New installs only
 
@@ -41,8 +41,8 @@ orphan warnings in the doctor.
   writing and checking the USB drive, the installer screen shows live file copy
   progress during Ubuntu install, `wait.sh` follows first boot from your computer,
   and the time estimates reflect the package layer.
-- **Setup flow:** each PC gets its own Codex sign-in, only this computer's SSH key
-  is copied by default, the setup plan is shorter and clearer, pairing links stay
+- **Setup flow:** each PC gets its own Codex sign-in, only this computer can log in
+  over SSH by default, the setup plan is shorter and clearer, pairing links stay
   out of chat, and setup ends with a first task.
 
 ## v0.0.2
