@@ -244,6 +244,10 @@ sed 1d "answer$n"
                 self.assertIn(step, result.stdout.splitlines()[-2])
                 self.assertEqual(result.stdout.splitlines()[-1], "ready: 192.0.2.5")
 
+    def test_a_pc_can_be_called_t3os(self):
+        answer = "192.0.2.5\nbuild-1\nt3os\nready: x\nrestarted\n"
+        self.assertEqual(self.wait(answer, answer, args=("t3os", "-i", "key")).returncode, 0)
+
     def test_the_name_and_the_ssh_options_can_be_left_out(self):
         for args in ((), ("box",), ("-i", "key"), ("", "-i", "key")):
             with self.subTest(args=args):

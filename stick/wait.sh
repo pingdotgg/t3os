@@ -33,7 +33,7 @@ ask() { # <address> [<ssh option>]...
   python3 -c 'import os, signal, sys; signal.alarm(30); os.execvp("ssh", ["ssh", *sys.argv[1:]])' \
     -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o StrictHostKeyChecking=yes \
     -o UserKnownHostsFile="$known" "$@" "$user@$address" '
-    cat /etc/t3os/build-id; hostname; sed -n "s/^  t3os: //p" /etc/issue
+    cat /etc/t3os/build-id; hostname; echo "$(sed -n "s/^  t3os: //p" /etc/issue)"
     if [ -e /var/lib/t3os/done ] && [ "$(systemctl show -p ConditionResult --value t3os-firstboot)" = no ]; then
       echo restarted
     fi' </dev/null
@@ -49,7 +49,7 @@ ours() { # <reply of ask>
     say "skipping $its_name (already ready). Give its name to wait for it"
     return 1
   fi
-  if [[ $its_name == t3os ]]; then
+  if [[ $its_name == t3os && $name != t3os ]]; then
     [[ $1 != *$'\nrestarted' ]]
   else
     [[ -z $name || $its_name == "$name" ]] && name=$its_name
