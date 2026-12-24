@@ -234,12 +234,13 @@ instead of the link, or a rented server, they say so:
 
 Pick an SSH key that works without a passphrase: try `ssh-add --apple-load-keychain` on
 macOS, then `ssh-add -L`, then `ssh-keygen -y -P '' -f <private key>`. If none works,
-reuse `~/.ssh/t3os` if it exists (never overwrite it), else run
-`ssh-keygen -t ed25519 -N '' -f ~/.ssh/t3os`. Whenever the chosen key is `~/.ssh/t3os`
-(existing or new) or any other key not in `ssh-add -L` with a non-default name, pass
-`-i <key>` to `wait.sh` in section 10 and add `IdentityFile <key>` to `~/.ssh/config`.
-Write that one public key to `~/.config/t3os/authorized_keys` (append
-`https://github.com/<login>.keys` only if the user asked); leave `GITHUB_USER` unset.
+run `ssh-keygen -t ed25519 -N '' -f ~/.ssh/t3os`, or another name such as `~/.ssh/t3os-2`
+if `~/.ssh/t3os` already exists (never overwrite it; reuse `~/.ssh/t3os` only if it works
+without a passphrase). Whenever the chosen key is `~/.ssh/t3os` (or another key not in
+`ssh-add -L` with a non-default name), pass `-i <key>` to `wait.sh` in section 10 and add
+`IdentityFile <key>` to `~/.ssh/config`. Write that one public key to
+`~/.config/t3os/authorized_keys` (append `https://github.com/<login>.keys` only if the
+user asked); leave `GITHUB_USER` unset.
 
 Write `~/.config/t3os/build.env` (mode 600). `stick/build.sh` lists every
 setting at its top. Use `*_FILE` settings for secrets. Example:
@@ -572,7 +573,8 @@ box's services. Run the rest in parallel.
 
 ## 13. Hand off
 
-With T3 Code, help the user run one thread on the PC: **New thread**, pick the PC and
+With T3 Code, if no provider is signed in on the PC yet, do the provider step below
+first. Then help the user run one thread on the PC: **New thread**, pick the PC and
 **No project**, and ask e.g. "What is the name of this computer, and which folder are you
 in?". The reply must name the PC.
 
