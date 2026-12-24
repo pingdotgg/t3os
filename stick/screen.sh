@@ -57,8 +57,8 @@ callout() { # <bar color> <code> <title> <text> [<what to do>]...
   } | show
 }
 # Ubuntu's installer says nothing during its long copy, so look at what it does. It unpacks
-# these files with one rsync. Their full size is not written anywhere. It is about 2.6 times
-# as much, measured with 0.0.2.
+# these files with one rsync. Their full size is not written anywhere. It is about twice as
+# much, measured with 0.0.2.
 detail() {
   if grep -q ' /target ' "${MOUNTS:-/proc/mounts}" && pgrep -x rsync >/dev/null; then
     : >"$run/copied"
@@ -66,7 +66,7 @@ detail() {
     {
       df -Pk /target | awk 'NR == 2 { print $3 * 1024 }'
       stat -c %s "$layers.squashfs" "$layers.ubuntu-server.squashfs" "$layers.ubuntu-server.t3os.squashfs" 2>/dev/null
-    } | awk 'NR == 1 { now = $1; next } { all += $1 * 2.6 }
+    } | awk 'NR == 1 { now = $1; next } { all += $1 * 2 }
       END { if (all < now) all = now; printf "Copying files: %.1f of about %.1f GB\n", now / 1e9, all / 1e9 }'
   elif [ -e "$run/copied" ]; then
     echo "Setting up the kernel and the boot loader"

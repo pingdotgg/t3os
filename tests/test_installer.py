@@ -183,7 +183,7 @@ finish: subiquity/Late/run: Command returned non-zero exit status 1.
             target = "/dev/mapper/a /target ext4 rw 0 0\n"
             before = detail("", False)
             self.assertEqual(detail(target, False), before)
-            self.assertIn("1.7 of about 3.5 GB", detail(target, True, 1700))  # not the files of the installer itself
+            self.assertIn("1.7 of about 2.7 GB", detail(target, True, 1700))  # not the files of the installer itself
             self.assertIn("5.0 of about 5.0 GB", detail(target, True, 5000))
             self.assertNotEqual(detail(target, False), before)
 
@@ -295,7 +295,7 @@ class FirstBootTests(unittest.TestCase):
     def test_every_pc_gets_a_name(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         name = "name() {" + text.split("\nname() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
-        script = "set -euo pipefail\nhostnamectl() { echo $2; }\nsed() { :; }\n" + name.replace("/sys/class/net", "$PWD/net") \
+        script = "set -euo pipefail\nhostnamectl() { echo $2; }\nsed() { :; }\nsystemctl() { :; }\n" + name.replace("/sys/class/net", "$PWD/net") \
             .replace("/etc/machine-id", "machine-id").replace("/etc/hosts", "hosts") + "name"
         for cards, host in ((("enp1s0", "wlp2s0", "enx00aa"), "t3os-0001"), (("wlp2s0", "enx00aa"), "t3os-0002"),
                             (("eth0", "enx00aa"), "t3os-0003"), (("enx00aa", "lo"), "t3os-0004"), (("lo",), "t3os-cdef")):
