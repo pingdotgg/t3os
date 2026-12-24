@@ -222,25 +222,25 @@ ssh() {
                                   env={"TMP": str(tmp), "HOME": str(tmp), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
 
     def test_it_follows_the_steps_and_a_new_address_until_the_last_restart(self):
-        result = self.wait("10.0.0.5\nbuild-1\nt3os\nfirst boot pending\n", "10.0.0.5\nbuild-1\nbox\ninstalling packages\n",
-                           "10.0.0.5\nbuild-1\nbox\nready: ssh sam@box\n", "", "", "",
-                           "10.0.0.9\nbuild-1\nbox\nready: ssh sam@box\n", "10.0.0.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n")
+        result = self.wait("192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n", "192.0.2.5\nbuild-1\nbox\ninstalling packages\n",
+                           "192.0.2.5\nbuild-1\nbox\nready: ssh sam@box\n", "", "", "",
+                           "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\n", "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         said = [line.split("min  ")[-1] for line in result.stdout.splitlines()]
         for text in ("installing packages", "ready: ssh sam@box"):
             self.assertEqual(said.count(text), 1, said)
-        self.assertEqual(said[-1], "ready: 10.0.0.9")
+        self.assertEqual(said[-1], "ready: 192.0.2.9")
 
     def test_it_says_when_something_is_missing(self):
-        answer = "10.0.0.5\nbuild-1\nbox\nready, but dev tools incomplete\nrestarted\n"
+        answer = "192.0.2.5\nbuild-1\nbox\nready, but dev tools incomplete\nrestarted\n"
         self.assertEqual(self.wait(answer, answer).returncode, 2)
 
     def test_it_does_not_take_another_pc(self):
-        for answer in ("10.0.0.5\nbuild-0\nbox\nready\nrestarted\n", "10.0.0.5\nbuild-1\nother\nready\nrestarted\n"):
+        for answer in ("192.0.2.5\nbuild-0\nbox\nready\nrestarted\n", "192.0.2.5\nbuild-1\nother\nready\nrestarted\n"):
             with self.subTest(answer=answer):
                 result = self.wait(*[answer] * 40)
                 self.assertEqual(result.returncode, 1)
-                self.assertNotIn("10.0.0.5", result.stdout)
+                self.assertNotIn("192.0.2.5", result.stdout)
 
 
 class DesktopTests(unittest.TestCase):
