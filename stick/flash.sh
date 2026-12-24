@@ -86,7 +86,7 @@ if [[ $(uname -s) == Darwin ]]; then
   sudo -v
   size=$(stat -f %z "$iso")
   diskutil unmountDisk "/dev/$disk"
-  [[ $(identity) == "$before" ]] || fail "$disk changed while preparing to write"
+  [[ $(identity) == "$before" ]] || fail "$disk changed before writing started; nothing was written"
   # One sudo for write and check: a slow stick outlasts sudo's 5-minute cache.
   # cmp shows no progress, so a second dd feeds it.
   sudo bash -c 'set -eo pipefail
@@ -131,7 +131,7 @@ else
   while read -r part type mount; do
     [[ ( $type == disk || $type == part ) && -z $mount ]] || fail "$dev is still in use"
   done <<<"$check"
-  [[ $(identity) == "$before" ]] || fail "$dev changed while preparing to write"
+  [[ $(identity) == "$before" ]] || fail "$dev changed before writing started; nothing was written"
   # Hold the disk exclusively while writing. This also catches mounts in
   # other namespaces and keeps verification in the same sudo session.
   sudo python3 -I - "$iso" "$dev" "$size" <<'PYTHON' 2>&1 | progress "$size" || fail "$broken"

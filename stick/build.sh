@@ -399,7 +399,7 @@ echo "Copied from this computer to the USB drive, and from there to the PC:"
 row WHAT FROM
 row "Login name" "$user"
 row "SSH public keys" "${SSH_KEYS_FILE:-https://github.com/${GITHUB_USER:-}.keys}"
-echo "  Computers that can log in: $(grep -c . "$stage/t3os/authorized_keys")"
+echo "  SSH keys that can log in: $(grep -c . "$stage/t3os/authorized_keys")"
 row "SSH host key" "$keys/ssh_host_ed25519_key"
 if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PASS}"; fi
 if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi

@@ -2,17 +2,18 @@
 # Waits for a PC after Ubuntu installs and follows first boot until the final
 # restart finishes. Prints one line per new step so an agent can run it in the
 # background and report progress.
-#   stick/wait.sh <user> <build-id> [<name> [<ssh option>...]]
+#   stick/wait.sh <user> <build-id> [<name>] [<ssh option>...]
 # The build ID is in the last line of stick/build.sh. It separates this PC from
 # others built on this computer, which share an SSH host key. Give <name> when
-# you know the hostname; pass any SSH options (such as -i ~/.ssh/t3os) after it.
-# If the PC gets a new address, for example after a restart, wait.sh finds it
-# again. Ends with "ready: <address>".
-# Exit codes: 0 ready, 2 ready but some steps failed, 1 not ready after 90 minutes.
+# you know the hostname; pass any SSH options (such as -i ~/.ssh/t3os) after it,
+# or with no name. If the PC gets a new address, for example after a restart,
+# wait.sh finds it again. Ends with "ready: <address>".
+# Exit codes: 0 ready, 2 ready with something missing (failed steps, Tailscale
+# not joined, or no final status), 1 not ready after 90 minutes.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-user=${1:?usage: wait.sh <user> <build-id> [<name> [<ssh option>...]]}
-build=${2:?usage: wait.sh <user> <build-id> [<name> [<ssh option>...]]}
+user=${1:?usage: wait.sh <user> <build-id> [<name>] [<ssh option>...]}
+build=${2:?usage: wait.sh <user> <build-id> [<name>] [<ssh option>...]}
 shift 2
 name=''
 if (($#)) && [[ $1 != -* ]]; then # no host name starts with "-", so that is an ssh option
@@ -45,7 +46,7 @@ ours() { # <reply of ask>
   [[ $its_build == "$build" && $old != *" $its_name "* ]] || return 1
   if [[ -z $name && -n $first && $1 == *$'\nrestarted' ]]; then
     old+=" $its_name "
-    say "$its_name was ready before, so it is not the new PC. To wait for it, give its name"
+    say "skipping $its_name (already ready). Give its name to wait for it"
     return 1
   fi
   if [[ $its_name == t3os ]]; then
@@ -80,7 +81,7 @@ while ((SECONDS < 5400)); do
         # The other texts say what is missing. Repeat them, they can be far above.
         code=0
         [[ $step == "ready: "* && $step != *"Tailscale not joined"* ]] || code=2
-        ((code == 0)) || say "something is missing: ${step:-the PC does not say what}"
+        ((code == 0)) || say "incomplete: ${step:-no final status from the PC}"
         echo "ready: $address"
         exit $code
       fi

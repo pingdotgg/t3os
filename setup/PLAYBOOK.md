@@ -156,7 +156,7 @@ Choose each line yourself:
 | Who can SSH in | Only this computer's public key (each key has full control). Note they can ask to add their GitHub keys |
 | Claude Code, Codex | As on this machine, skipping providers off in T3 Code. Local sign-in is only a hint. Copy a proxy or API key; a Claude subscription makes a new token with `claude setup-token`; Codex signs in on the PC. On "no Claude" or "no Codex", leave the CLI unsigned in |
 | GitHub | If `gh` is signed in: sign in to their existing account (not a new account; never copy this machine's login), new SSH key on the PC, same git name. Mention signed commits only when signing is on here; say nothing when off |
-| What gets copied | One row per login, key or password leaving this computer, with source, never the value. Include a Claude subscription token (e.g. "A new Claude login for the PC", from `claude setup-token`). Do not list the PC's new SSH host key here; explain it in the USB drive line |
+| What gets copied | One row per login, key or password leaving this computer, with source, never the value. Include a Claude subscription token (e.g. "A new Claude login for the PC", from `claude setup-token`). Do not list t3os's SSH host key here; explain in the USB drive note that it is a separate key t3os uses (not the user's own key) |
 | T3 Code | The channel on this machine, or stable |
 | How T3 Code reaches the box | T3 Connect if linked here, even with a tailnet (never guess or print the email). If `t3 connect status` was missing, pick Tailscale (or local network without a tailnet) and note they can switch to T3 Connect. On `t3 pair --tailscale` only, add one short line: HTTPS puts the PC's full Tailscale name (such as `minisforum-1.your-tailnet.ts.net`) in a public certificate list; people can read the name, not reach the PC |
 | Agent screens | Always on. Do not mention them |
@@ -195,8 +195,8 @@ not apply:
 > | Git name and email | `~/.gitconfig` |
 >
 > Takes 30 to 60 minutes, mostly waiting. Agents on the PC can do everything without a
-> password. Keep the USB drive private: it holds your Wi-Fi password and a new key for the
-> PC so this Mac recognizes it.
+> password. Keep the USB drive private: it holds your Wi-Fi password and a separate key so
+> this Mac recognizes the PC (not your own key).
 >
 > **What should this PC be called?** Say "go" for `minisforum-1`.
 
@@ -235,10 +235,11 @@ instead of the link, or a rented server, they say so:
 Pick an SSH key that works without a passphrase: try `ssh-add --apple-load-keychain` on
 macOS, then `ssh-add -L`, then `ssh-keygen -y -P '' -f <private key>`. If none works,
 reuse `~/.ssh/t3os` if it exists (never overwrite it), else run
-`ssh-keygen -t ed25519 -N '' -f ~/.ssh/t3os`, pass `-i ~/.ssh/t3os` in section 10, and add
-`IdentityFile ~/.ssh/t3os` to `~/.ssh/config`. Write that one public key to
-`~/.config/t3os/authorized_keys` (append `https://github.com/<login>.keys` only if the
-user asked); leave `GITHUB_USER` unset.
+`ssh-keygen -t ed25519 -N '' -f ~/.ssh/t3os`. Whenever the chosen key is `~/.ssh/t3os`
+(existing or new) or any other key not in `ssh-add -L` with a non-default name, pass
+`-i <key>` to `wait.sh` in section 10 and add `IdentityFile <key>` to `~/.ssh/config`.
+Write that one public key to `~/.config/t3os/authorized_keys` (append
+`https://github.com/<login>.keys` only if the user asked); leave `GITHUB_USER` unset.
 
 Write `~/.config/t3os/build.env` (mode 600). `stick/build.sh` lists every
 setting at its top. Use `*_FILE` settings for secrets. Example:
@@ -320,8 +321,10 @@ When the download is done, build:
 
     T3OS_CONFIG=~/.config/t3os/build.env ~/t3os/stick/build.sh
 
-It takes a few minutes and ends with `built ... (build <id>)`. Then write the
-drive.
+It takes a few minutes and ends with `built ... (build <id>)`. Before writing
+the drive, check that its `SSH keys that can log in` count matches the plan
+(an `SSH_KEYS_FILE` or `GITHUB_USER` in the shell wins over `build.env`). Then
+write the drive.
 
 - **macOS.** Open Terminal with the command. The user checks the drive it
   shows, types `erase`, then their Mac password:
@@ -340,8 +343,8 @@ drive in place until checking finishes.
 
 ## 9. Boot the box
 
-Save the build ID from section 8. Before power-on, run `~/t3os/stick/find.sh`
-to note any existing boxes and start `wait.sh` (section 10). The installer takes
+Save the build ID from section 8. Before power-on, start `wait.sh` (section 10).
+The installer takes
 the largest internal SSD, or the largest internal disk if there is no SSD. It
 never takes a USB drive. That may not be the disk with the old system. ERASE
 stops when the box has more than one internal disk. Have the user disconnect the
@@ -377,29 +380,35 @@ Guide the user one step at a time:
 
 ## 10. Find the box
 
-Before power-on, start `wait.sh` in the background (with `~/.ssh/t3os` from
-section 5, add `-i ~/.ssh/t3os` at the end):
+Before power-on, start `wait.sh` in the background (leave out `<name>` with a
+stick for several PCs; add `-i <key>` at the end when section 5 needs one):
 
     ~/t3os/stick/wait.sh <user> <build-id> <name>
 
-It checks the build ID and hostname before any login goes to the box, prints
-each step, follows the box if it gets a new address at a restart, and ends with
-`ready: <address>`. Update the user as steps move. When reusing a stick without
-a fixed name, compare the address with the earlier `find.sh` list and confirm it
-on screen before sending credentials.
+It checks the build ID and hostname, prints each step, follows address changes,
+and ends with `ready: <address>`. Update the user as steps move. Without a
+name, `wait.sh` skips PCs that were already ready and follows the first new
+one, so start it before power-on and confirm the name on the PC's screen before
+sending credentials.
 
 On macOS, if `wait.sh` does not find the box, have the user allow your app
 under System Settings, Privacy & Security, Local Network, or run `wait.sh` in
 Terminal.
 
-After `ready: <address>`, add the box to `~/.ssh/config`:
+After `ready: <address>`, add the box to `~/.ssh/config` (if an entry for
+`<name>` already exists, edit it; `ssh` uses only the first match):
 
     Host <name>
       HostName <address>
       User <user>
       UserKnownHostsFile ~/.config/t3os/known_hosts
 
-If `wait.sh` exits 2, check the line before `ready:`:
+Then run `ssh <name> 'hostname; cat /etc/t3os/build-id'` and confirm both match
+before running `desktop.sh` or sending logins.
+
+If `wait.sh` exits 2, the line before `ready:` says what is missing:
+- `Tailscale not joined`: the auth key on the stick was wrong, old, or used.
+  Join with the link in section 11.
 - `dev tools incomplete`: check `/var/lib/t3os/tools.log` and fix the failed
   tools before handoff.
 - `incomplete, ... failed`: a website failed for over 10 minutes. Run the failed
@@ -440,7 +449,10 @@ box's services. Run the rest in parallel.
       ssh <name> 'sudo tailscale up --operator="$USER" && tailscale set --auto-update'
 
   Open the link in the user's browser yourself (`open` or `xdg-open`), and tell them to
-  click Connect. Then change `HostName` in `~/.ssh/config` to the Tailscale name.
+  click Connect. Then change `HostName` in `~/.ssh/config` to the Tailscale name and run
+  `ssh <name> 'hostname; cat /etc/t3os/build-id'` again before running `desktop.sh` or
+  sending logins (an old PC on the tailnet can hold that name, and all PCs from this
+  machine share the same SSH host key).
 - **Agent screens:** `stick/desktop.sh <name>`.
 - **GitHub:** run `GIT_NAME=... GIT_EMAIL=... stick/github.sh <name>` in the
   background (add `SIGN=1` only when commit signing is on here). It prints a code and a URL
@@ -478,8 +490,9 @@ box's services. Run the rest in parallel.
         print(json.dumps({k: v for k, v in env.items() if k.startswith("ANTHROPIC_")}))
         ' | ssh <name> "$merge"
 
-  - Subscription: the user runs `claude setup-token` in a terminal, then
-    `~/t3os/stick/secret.sh claude`. Do not run `setup-token` yourself. It prints the token.
+  - Subscription: the user runs `claude setup-token` in a separate terminal (not with Run
+    in T3 Code, which saves terminal output on disk, and this token stays valid for a long
+    time), then `~/t3os/stick/secret.sh claude`. Do not run `setup-token` yourself.
 
         python3 -c '
         import json, sys
@@ -513,15 +526,16 @@ box's services. Run the rest in parallel.
     they can click **Run**; on macOS you can open Terminal as in section 6):
     - Tailscale (needs MagicDNS and HTTPS certificates at
       https://login.tailscale.com/admin/dns):
-      `ssh <name> t3 pair --tailscale --label <this machine>`
+      `ssh <name> t3 pair --tailscale`
     - Local network only (note T3 Connect also works from anywhere; the pause lets a
       stopped server restart):
-      `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair --label <this machine>'`
+      `ssh <name> 't3 up --lan --yes; sleep 10; t3 pair'`
 
     They open the **App link** (T3 Code asks "Add the backend at ...?"), scan the QR code,
-    or paste the **Pairing URL** under Settings, Environments, Add environment. It works
-    once for 5 minutes. Check with `ssh <name> 't3 auth session list --json'`: look for a
-    new entry with `lastConnectedAt`. Ignore `connected` (always `false` there); never
+    or paste the **Pairing URL** under Settings, Environments, Add environment. On a local
+    network without HTTPS, `app.t3.codes` cannot pair: open the Pairing URL in a browser,
+    or use the desktop or phone app. The link works once and for 5 minutes. Check with
+    `ssh <name> 't3 auth session list --json'`: look for a new entry with `lastConnectedAt`. Ignore `connected` (always `false` there); never
     pair again because of it.
 
 ## 12. Check it
@@ -567,11 +581,12 @@ Then offer (do none without a yes):
   Environments, Linked environments, Link; one-way unless they tick **Also link ... back**).
 - Copy their skills (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`, where they
   exist) after checking for passwords and local paths.
-- Copy settings from here to the PC: at the top of Settings under "Applying settings for ...",
-  choose **All environments**, and click **Apply to all** where they differ (offline
-  computers keep their values).
+- Match settings on the PC: to change only the PC, pick it under "Applying settings for ..."
+  at the top of Settings. To copy a value to every connected computer, choose **All
+  environments**, open the layers icon next to a differing setting, and click **Apply to
+  all** (offline computers keep their values).
 - Turn on other providers they use here, such as Antigravity (Settings, Providers, choose
-  the PC; T3 Code installs and signs it in there).
+  the PC; turn it on, install it there if missing, and click **Sign in**).
 
 End with a short summary:
 

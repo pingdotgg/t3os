@@ -60,8 +60,8 @@ The rules are in `/etc/t3os/firewall.nft` on the PC.
 
 The stick, the ISO file and the folder `stick/.cache` hold:
 
-- a new private SSH host key made for the PC so your computer recognizes it (your own
-  private SSH keys stay on your computer)
+- a separate private SSH host key created by t3os so your computer recognizes the PC (not
+  your own SSH key; your private keys stay on your computer)
 - your Wi-Fi password and your Tailscale key, if you gave them
 
 Keep them private. Do not upload the ISO. When you no longer need the stick, write

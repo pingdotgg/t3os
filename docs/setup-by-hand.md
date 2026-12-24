@@ -28,7 +28,7 @@ installer.
 
 If `~/.ssh/id_ed25519.pub` does not exist, make a key with
 `ssh-keygen -t ed25519`. The PC accepts only this key. If you give it a passphrase, run
-`ssh-add` before step 6, because the scripts cannot ask for it.
+`ssh-add` before step 5, because the scripts cannot ask for it.
 
 ## 2. Write the settings
 
@@ -185,8 +185,10 @@ Choose one:
   Whoever owns that account can control the PC. A free account links 3 machines.
 - **The other two** print a QR code, an **App link**, and a **Pairing URL**. Open the
   **App link** (T3 Code asks "Add the backend at ...?"), scan the QR code with your phone,
-  or paste the **Pairing URL** under **Settings → Environments → Add environment**. The
-  link works once and for 5 minutes. Treat it as a password and do not share it.
+  or paste the **Pairing URL** under **Settings → Environments → Add environment**. On a
+  local network without HTTPS, `app.t3.codes` cannot pair: open the **Pairing URL** in a
+  browser, or use the desktop or phone app. The link works once and for 5 minutes. Treat
+  it as a password and do not share it.
 - **Tailscale** needs MagicDNS and HTTPS certificates. Turn both on at
   <https://login.tailscale.com/admin/dns>. HTTPS certificates put the PC's full Tailscale
   name (such as `t3os.your-tailnet.ts.net`) in a public certificate list; people can read

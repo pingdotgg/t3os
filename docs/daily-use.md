@@ -22,11 +22,12 @@ Optional setup in T3 Code:
 - **Link computers:** open **Settings → Environments → Linked environments → Link**
   so agents on one computer can send work to the other (one-way unless you tick
   **Also link … back**).
-- **Copy settings:** at the top of Settings under **Applying settings for …**, choose
-  **All environments**, then **Apply to all** where computers differ (offline
-  computers keep their values).
-- **More providers:** open **Settings → Providers**, choose the PC, and turn on
-  providers such as Antigravity. T3 Code installs and signs them in there.
+- **Copy settings:** to change only the PC, pick it under **Applying settings for …**
+  at the top of Settings. To copy a value to every connected computer, choose
+  **All environments**, open the layers icon next to a differing setting, and click
+  **Apply to all** (offline computers keep their values).
+- **More providers:** open **Settings → Providers**, choose the PC, turn on a provider
+  such as Antigravity, install it there if missing, and click **Sign in**.
 - **Skills:** copy your skills from `~/.claude/skills`, `~/.codex/skills`, or
   `~/.agents/skills` to the PC after checking them for passwords and local paths.
 
