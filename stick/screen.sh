@@ -125,8 +125,8 @@ failed)
   # The last line that says what is wrong, from our scripts and from the installer.
   # shellcheck disable=SC2046 # one -t for each part of the installer
   reason=$({ [ -n "${LOG:-}" ] && cat "$LOG" || journalctl -b -o cat $(journalctl -b -F SYSLOG_IDENTIFIER |
-    sed -nE 's/^((subiquity_echo|subiquity_log|curtin_log)\..*)/-t \1/p'); } 2>/dev/null |
-    grep -vE "^ *(\+|start:|finish:|running |raise |Command: |Exit code|Reason: |Stdout: |mdadm: |An error occurred)" |
+    sed -nE 's/^((subiquity_echo|subiquity_event|subiquity_log|curtin_log)\..*)/-t \1/p'); } 2>/dev/null |
+    grep -vE "^ *(\+|start:|finish:|running |raise |Command: |Exit code|Reason: |Stdout: |mdadm: |An error occurred)|^subiquity/[^ ]+:$" |
     grep -vE "returned non-zero|Unexpected error while running|Stderr: *('')?$|^ *Traceback|before retry" |
     grep -iE 'error|fail|cannot|can.t|unable|not |no space|denied|missing|invalid' | tail -n 1 |
     sed -E 's/^ *(Stderr: *)?//' | tr -d '\033' | cut -c1-300)

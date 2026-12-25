@@ -163,6 +163,32 @@ finish: subiquity/Late/run: Command returned non-zero exit status 1.
             self.assertNotIn("Nothing was erased", text)
             self.assertIn("Treat its old data as gone.", " ".join(text.split()))
 
+    def test_a_failure_finds_the_error_in_subiquity_event_and_not_its_bare_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            journal = tmp / "journalctl"
+            journal.write_text("""#!/bin/sh
+case "$*" in
+    *-F*) printf 'subiquity_echo.1816\\nsubiquity_event.1816\\nsubiquity_log.1816\\ncurtin_log.1816\\n'; exit 0 ;;
+esac
+for id do
+    case "$id" in
+        subiquity_echo.*) echo 'running sh /cdrom/t3os/screen.sh failed' ;;
+        subiquity_event.*) printf '%s\\n' \
+            'subiquity/Install/install: Failed to use fsimage: /cdrom/casper/ubuntu-server-minimal.ubuntu-server.t3os.squashfs does not exist or is invalid' \
+            'subiquity/Error/run:' ;;
+    esac
+done
+""")
+            journal.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "TERMINAL": str(tmp / "tty"), "STATE": str(tmp)}
+            for call in (("step", "2"), ("failed",)):
+                subprocess.run(["sh", str(STICK / "screen.sh"), *call], env=env, check=True)
+            text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", (tmp / "tty").read_text())
+            self.assertIn("Failed to use fsimage", text)
+            self.assertNotIn("No error text", text)
+            self.assertNotIn("subiquity/Error/run", text)
+
     def test_a_failure_keeps_the_screen_of_a_stop(self):
         self.assertIn("NO DISK", self.draw(("step", "1"), ("stop", "NO-DISK", "NO DISK", "None."), ("failed",)))
 
