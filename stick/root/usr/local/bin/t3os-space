@@ -59,7 +59,7 @@ def port(n: int) -> int:
 
 def tailscale_serve(*args: str) -> str:
     # The screen still works over SSH if Tailscale is missing or does not answer.
-    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         return subprocess.run(["tailscale", "serve", *args], capture_output=True, text=True, timeout=5).stdout
     return ""
 
