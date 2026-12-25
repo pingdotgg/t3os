@@ -55,6 +55,12 @@ def port(n: int) -> int:
     return 5910 + n
 
 
+def tailscale_serve(*args: str) -> None:
+    # The screen still works over SSH if Tailscale is missing or does not answer.
+    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+        subprocess.run(["tailscale", "serve", *args], capture_output=True, timeout=5)
+
+
 def in_space(n: int, *argv: str, cwd: str | None = None, unit: str | None = None) -> None:
     """Starts argv on space n's display, inside its slice."""
     # By default systemd replaces ${VAR} in argv before the program sees it.
@@ -256,8 +262,7 @@ class Spaces:
         threading.Thread(target=keep_awake, args=(port(n),), daemon=True).start()
         in_space(n, "openbox", "--config-file", "/etc/xdg/t3os/openbox-rc.xml")
         in_space(n, "/usr/local/lib/t3os/panel", "agent")
-        subprocess.run(["tailscale", "serve", "--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}"],
-                       capture_output=True)
+        tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}")
         if re.fullmatch(r"[A-Za-z0-9-]{1,64}", key):
             self.keys[n] = key
             os.makedirs(BY_KEY, mode=0o700, exist_ok=True)
@@ -274,7 +279,7 @@ class Spaces:
         # Before the X server and before n is free, so a new space never gets them.
         sweep(n, key)
         subprocess.run(["systemctl", "--user", "stop", f"t3os-space-{n}.slice"], capture_output=True)
-        subprocess.run(["tailscale", "serve", f"--tcp={port(n)}", "off"], capture_output=True)
+        tailscale_serve(f"--tcp={port(n)}", "off")
         shutil.rmtree(f"{HOME}/.cache/t3os/spaces/{n}", ignore_errors=True)
         if os.path.exists(f"/tmp/.X11-unix/X{100 + n}"):
             os.remove(f"/tmp/.X11-unix/X{100 + n}")

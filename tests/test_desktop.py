@@ -160,6 +160,23 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertEqual(list(self.by_key.iterdir()), [])
         self.assertFalse(chrome.exists())
 
+    def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
+        def run(cmd, **kwargs):
+            if cmd[0] == "tailscale":
+                if missing:
+                    raise FileNotFoundError("tailscale")
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+        self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        self.mocks["subprocess"].run.side_effect = run
+        spaces = self.space.Spaces()
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                n = spaces.create("Claude", "session")
+                self.assertEqual((self.by_key / "session").read_text().strip(), self.space.display(n))
+                spaces.destroy(n)
+                self.assertEqual(spaces.live, {})
+
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
 class SilentViewerTests(unittest.TestCase):
