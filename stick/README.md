@@ -214,6 +214,30 @@ what a PC was installed from and how it was updated:
   line, update the console too: replace the one line in `/etc/issue` that starts with
   `t3os `. The new text is `t3os $(/usr/local/lib/t3os/release)`.
 
+## Try the installer in QEMU
+
+Run these commands from the project root. QEMU boots the ISO as a CD once,
+then boots the installed system from a new 64 GB virtual disk.
+
+```sh
+stick/build-vm.sh
+vm=$(mktemp -d stick/.cache/vm.XXXXXXXX)
+qemu-img create -f qcow2 "$vm/disk.qcow2" 64G
+qemu-system-x86_64 -enable-kvm -cpu host -m 8G -smp 4 \
+  -cdrom stick/.cache/vm.iso -boot once=d \
+  -drive "file=$vm/disk.qcow2,format=qcow2,if=virtio" \
+  -nic user,hostfwd=tcp:127.0.0.1:2222-:22
+```
+
+This example needs Linux with KVM. The installer starts automatically on the
+empty disk. After first boot, connect with `ssh -p 2222 127.0.0.1` from the host.
+
+`build-vm.sh` runs `build.sh` with defaults for local testing. It reads
+`~/.ssh/id_ed25519.pub` (set `SSH_KEYS_FILE` to use another key), keeps the
+VM host key in `stick/.cache/t3os/` and turns off the install ping. Rebuilding
+replaces `stick/.cache/vm.iso` and leaves the USB installer ISO alone. Keep the
+cache private. The ISO contains the VM's SSH host private key.
+
 ## Install test
 
 Run `tests/vm-install.sh` before you write a stick from changed code. It needs a
@@ -236,6 +260,7 @@ tests need no VM: `python3 -m unittest discover tests`.
 | File | Runs | Does |
 |---|---|---|
 | `build.sh` | your computer | Builds the ISO. `build.sh fetch` only downloads Ubuntu and the package layer |
+| `build-vm.sh` | your computer | Builds `stick/.cache/vm.iso` for a virtual CD drive |
 | `layer.sh` | Linux, for a release | Builds the [package layer](#package-layer) |
 | `secret.sh` | your computer, in a terminal | Asks for a password or key and saves it for the build |
 | `flash.sh` | your computer, in a terminal | Shows the USB drive, asks, then writes and checks it, with live progress in the terminal and `.cache/flash.status` |
