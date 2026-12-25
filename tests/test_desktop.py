@@ -198,19 +198,25 @@ class SpaceDaemonTests(unittest.TestCase):
             "5999": {"TCPForward": "localhost:5999"},
             "5432": {"TCPForward": "127.0.0.1:5432"},
         }}
-        self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
-            mock.Mock(returncode=0, stdout=json.dumps(payload))
-            if argv[:3] == ["tailscale", "serve", "status"]
-            else mock.Mock(returncode=0, stdout="")
-        )
+        order = []
+        def run(argv, **kw):
+            if argv[:3] == ["tailscale", "serve", "status"]:
+                return mock.Mock(returncode=0, stdout=json.dumps(payload))
+            if argv[:2] == ["tailscale", "serve"]:
+                order.append(argv)
+            return mock.Mock(returncode=0, stdout="")
+
+        self.mocks["subprocess"].run.side_effect = run
         with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
+            server.return_value.__enter__.return_value.serve_forever.side_effect = lambda: order.append("serve")
             self.space.daemon()
         server.return_value.__enter__.return_value.serve_forever.assert_called_once()
-        calls = [c.args[0] for c in self.mocks["subprocess"].run.call_args_list]
-        for p in (5913, 5914, 5915):
-            self.assertIn(["tailscale", "serve", f"--tcp={p}", "off"], calls)
-        for p in (5916, 5999, 5432):
-            self.assertNotIn(["tailscale", "serve", f"--tcp={p}", "off"], calls)
+        self.assertEqual(order, [
+            ["tailscale", "serve", "--tcp=5913", "off"],
+            ["tailscale", "serve", "--tcp=5914", "off"],
+            ["tailscale", "serve", "--tcp=5915", "off"],
+            "serve",
+        ])
 
     def test_daemon_starts_even_if_tailscale_serve_times_out(self):
         self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
@@ -261,20 +267,33 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertIn(["tailscale", "serve", "--tcp=5913", "off"], calls)
         self.assertNotIn(["tailscale", "serve", "--tcp=5914", "off"], calls)
 
-        # Shared cleanup deadline caps total time spent on slow disable calls.
-        self.mocks["time"].monotonic.side_effect = [0.0, 0.0, 10.5]
+        # Shared cleanup deadline caps per-call timeout and total time spent on slow disable calls.
+        deadline_payload = {"TCP": {
+            "5913": {"TCPForward": "localhost:5913"},
+            "5914": {"TCPForward": "localhost:5914"},
+            "5915": {"TCPForward": "localhost:5915"},
+        }}
+        now = 0.0
+        timeouts = []
+        def run_deadline(argv, **kw):
+            nonlocal now
+            if argv[:3] == ["tailscale", "serve", "status"]:
+                return mock.Mock(returncode=0, stdout=json.dumps(deadline_payload))
+            if argv[:2] == ["tailscale", "serve"]:
+                timeouts.append((argv, kw.get("timeout")))
+                now += 6.0
+            return mock.Mock(returncode=0, stdout="")
+
+        self.mocks["time"].monotonic.side_effect = lambda: now
         self.mocks["subprocess"].run.reset_mock()
-        self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
-            mock.Mock(returncode=0, stdout=json.dumps(payload))
-            if argv[:3] == ["tailscale", "serve", "status"]
-            else mock.Mock(returncode=0, stdout="")
-        )
+        self.mocks["subprocess"].run.side_effect = run_deadline
         with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
             self.space.daemon()
         server.return_value.__enter__.return_value.serve_forever.assert_called_once()
-        calls = [c.args[0] for c in self.mocks["subprocess"].run.call_args_list]
-        self.assertIn(["tailscale", "serve", "--tcp=5913", "off"], calls)
-        self.assertNotIn(["tailscale", "serve", "--tcp=5914", "off"], calls)
+        self.assertEqual(timeouts, [
+            (["tailscale", "serve", "--tcp=5913", "off"], 5),
+            (["tailscale", "serve", "--tcp=5914", "off"], 4.0),
+        ])
 
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
