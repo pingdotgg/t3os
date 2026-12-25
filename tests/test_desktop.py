@@ -224,7 +224,8 @@ class SpaceDaemonTests(unittest.TestCase):
             self.space.daemon()
         server.return_value.__enter__.return_value.serve_forever.assert_called_once()
 
-        # A timed-out per-port disable stops further disable calls and still starts the server.
+        # A timed-out per-port disable continues to the next port while budget remains,
+        # and still starts the server.
         payload = {"TCP": {
             "5913": {"TCPForward": "localhost:5913"},
             "5914": {"TCPForward": "localhost:5914"},
@@ -234,6 +235,22 @@ class SpaceDaemonTests(unittest.TestCase):
             mock.Mock(returncode=0, stdout=json.dumps(payload))
             if argv[:3] == ["tailscale", "serve", "status"]
             else (_ for _ in ()).throw(subprocess.TimeoutExpired(argv, 5))
+            if argv == ["tailscale", "serve", "--tcp=5913", "off"]
+            else mock.Mock(returncode=0, stdout="")
+        )
+        with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
+            self.space.daemon()
+        server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+        calls = [c.args[0] for c in self.mocks["subprocess"].run.call_args_list]
+        self.assertIn(["tailscale", "serve", "--tcp=5913", "off"], calls)
+        self.assertIn(["tailscale", "serve", "--tcp=5914", "off"], calls)
+
+        # Missing tailscale binary (OSError) stops further disable calls immediately.
+        self.mocks["subprocess"].run.reset_mock()
+        self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
+            mock.Mock(returncode=0, stdout=json.dumps(payload))
+            if argv[:3] == ["tailscale", "serve", "status"]
+            else (_ for _ in ()).throw(FileNotFoundError("tailscale"))
             if argv[:2] == ["tailscale", "serve"]
             else mock.Mock(returncode=0, stdout="")
         )

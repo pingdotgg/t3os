@@ -371,8 +371,10 @@ def daemon() -> None:
                 break
             try:
                 subprocess.run(["tailscale", "serve", f"--tcp={p}", "off"], capture_output=True, timeout=min(5, left))
-            except (OSError, subprocess.TimeoutExpired):
+            except OSError:
                 break
+            except subprocess.TimeoutExpired:
+                continue
     subprocess.run(["systemctl", "--user", "stop", "t3os-space-*.slice"], capture_output=True)
     shutil.rmtree(f"{HOME}/.cache/t3os/spaces", ignore_errors=True)  # their Chrome profiles
     if os.path.exists(SOCK):
