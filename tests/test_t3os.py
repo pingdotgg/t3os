@@ -148,12 +148,17 @@ class ReleaseTests(CommandTests):
         self.assertEqual(self.server.asked, ["/releases/latest/download/VERSION"])
 
     def test_a_withdrawn_release_does_not_come_back_offline(self):
-        self.publish(NEXT)
-        self.run_command("guide")
-        self.publish(NEW)
-        self.assertIn("advice from 0.0.2", self.run_command("guide", "catches")[1])
-        self.server.files = {}
-        self.assertIn("advice from 0.0.2", self.run_command("guide", "catches")[1])
+        for latest, download, expected in ((NEW, True, NEW), (OLD, True, OLD), (NEW, False, OLD)):
+            with self.subTest(latest=latest.version, download=download):
+                self.publish(NEXT)
+                self.run_command("guide")
+                self.publish(latest)
+                if not download:
+                    del self.server.files[f"/releases/download/v{latest.version}/t3os.tar.gz"]
+                advice = f"advice from {expected.version}"
+                self.assertIn(advice, self.run_command("guide", "catches")[1].splitlines())
+                self.server.files = {}
+                self.assertIn(advice, self.run_command("guide", "catches")[1].splitlines())
 
     def test_a_file_that_is_not_the_release_is_not_used(self):
         self.publish(NEW, VERSION=text(NEXT))
