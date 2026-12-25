@@ -25,6 +25,7 @@ import json
 import os
 import re
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -67,6 +68,15 @@ def daemon(msg: dict, retry: bool = True) -> dict:
     """Sends one request on this session's daemon connection. Opens it and
     creates the space on first use. Call with lock held."""
     if "conn" not in space:
+        # Every account can write to /tmp. Whoever owns this folder owns the socket in
+        # it, gets this session's commands, and chooses the screen that it uses.
+        try:
+            owner = os.lstat(SPACES)
+        except OSError:
+            owner = None  # no service yet: the connection below says so
+        if owner and (not stat.S_ISDIR(owner.st_mode) or owner.st_uid != os.getuid()):
+            raise RuntimeError(f"{SPACES} does not belong to this user. Remove it (sudo rm -rf {SPACES}), "
+                               "then run: systemctl --user restart t3os-spaced")
         conn = socket.socket(socket.AF_UNIX)
         try:
             conn.connect(f"{SPACES}/ctl.sock")

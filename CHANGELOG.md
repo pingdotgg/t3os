@@ -19,6 +19,39 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## v0.0.5
+
+Two fixes from a security review. SSH keeps passwords off even when another settings
+file allows them. Another account on the PC can no longer take over the agents' screens.
+
+### On a box you already have
+
+**ssh-first: the t3os SSH settings win over other files**
+- Why: sshd keeps the first value that it reads, and `50-cloud-init.conf` sorted before
+  `90-t3os.conf`. An install has passwords off in both files, so nothing was open. But a
+  cloud-init file that allows passwords would have won
+- Do: `sudo mv /etc/ssh/sshd_config.d/90-t3os.conf /etc/ssh/sshd_config.d/00-t3os.conf &&
+  sudo sshd -t && sudo systemctl reload ssh`
+- Only when: `/etc/ssh/sshd_config.d/90-t3os.conf` exists
+- Restarts: nothing (open SSH sessions stay)
+- Check: `ls /etc/ssh/sshd_config.d` lists `00-t3os.conf`, and
+  `sudo sshd -T | grep -i '^passwordauthentication'` prints `passwordauthentication no`
+
+**screen-owner: agent screens use only the user's own folder in /tmp**
+- Why: the screen service, the desktop tools and the agents' shells trusted
+  `/tmp/t3os-spaces`, whoever made it. Another account on the PC that made the folder
+  first got the control socket, and with it commands that run as the user
+- Do: install `/usr/local/bin/t3os-space`, `/usr/local/lib/t3os/desktop_mcp.py` and
+  `/usr/local/lib/t3os/agent-shell.sh`. When no agent uses a screen, run
+  `systemctl --user restart t3os-spaced`
+- Restarts: the screen service, which closes every agent screen and its apps. An agent
+  session that is open keeps the old desktop tools until it ends
+- Check: `stat -c '%U %a' /tmp/t3os-spaces` prints the user's name and `700`
+
+### New installs only
+
+Nothing.
+
 ## v0.0.4
 
 On an installed PC, an agent started from another agent's shell now gets its own private

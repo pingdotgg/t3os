@@ -37,6 +37,7 @@ import sys
 import threading
 import time
 from html import escape
+from stat import S_ISDIR
 
 DIR = "/tmp/t3os-spaces"
 SOCK = f"{DIR}/ctl.sock"
@@ -321,8 +322,22 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
 
+def own_dir() -> None:
+    """Stops unless DIR is this user's own folder. Every account can write to /tmp, and
+    the cleanup of /tmp skips DIR. An account that made DIR first would own the control
+    socket, and a `run` request on that socket runs a command as this user."""
+    try:
+        st = os.lstat(DIR)
+    except FileNotFoundError:
+        sys.exit(f"no {DIR}: the screen service is not running")
+    if not S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        sys.exit(f"{DIR} does not belong to this user. Remove it: sudo rm -rf {DIR}")
+
+
 def daemon() -> None:
     os.makedirs(DIR, mode=0o700, exist_ok=True)
+    own_dir()
+    os.chmod(DIR, 0o700)
     # Spaces from a previous daemon have no owners any more. Sweep only their
     # displays, because xvfb-run uses the numbers above :100 too.
     for path in glob.glob(f"{BY_KEY}/*"):
@@ -347,6 +362,7 @@ def request(conn: socket.socket, msg: dict) -> dict:
 
 
 def connect() -> socket.socket:
+    own_dir()
     conn = socket.socket(socket.AF_UNIX)
     conn.connect(SOCK)
     return conn

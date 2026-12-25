@@ -74,6 +74,14 @@ class AgentShellTests(unittest.TestCase):
                     self.assertEqual(display(**env | {"DISPLAY": ":101"}), ":102")
                     (mapping.parent / "inner").unlink()
 
+            # Every account can write to /tmp. Another one can link the name to a folder
+            # of this user, but cannot make a folder that this user owns.
+            mapping.write_text(":101\n")
+            self.assertEqual(display(**codex), ":101")
+            (base / "t3os-spaces").rename(base / "real")
+            (base / "t3os-spaces").symlink_to(base / "real")
+            self.assertEqual(display(**codex), "unset")
+
     def test_env_u_display_stays_unset_in_child_bash_scripts(self):
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as x1, socket.socket(socket.AF_UNIX) as x2:
             base = Path(tmp)

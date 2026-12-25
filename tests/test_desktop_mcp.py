@@ -3,12 +3,14 @@ Run: python3 -m unittest discover tests"""
 
 import importlib.util
 import json
+import os
 import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SERVER = Path(__file__).resolve().parent.parent / "stick/root/usr/local/lib/t3os/desktop_mcp.py"
 
@@ -52,6 +54,18 @@ class DesktopMcpTests(unittest.TestCase):
                 self.assertTrue(server.answers(str(path)))
             self.assertTrue(path.exists())
             self.assertFalse(server.answers(str(path)))
+
+    def test_a_folder_in_tmp_from_another_account_is_refused(self):
+        spec = importlib.util.spec_from_file_location("desktop_mcp", SERVER)
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        with tempfile.TemporaryDirectory() as tmp:
+            server.SPACES = tmp
+            with self.assertRaisesRegex(RuntimeError, "does not answer"):  # this user's, no service
+                server.daemon({"op": "list"})
+            with mock.patch("os.getuid", return_value=os.getuid() + 1), \
+                    self.assertRaisesRegex(RuntimeError, "does not belong"):
+                server.daemon({"op": "list"})
 
 
 if __name__ == "__main__":

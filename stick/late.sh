@@ -32,7 +32,7 @@ install -d -m 700 "$t/home/$user/.ssh"
 install -m 600 "$src/authorized_keys" "$t/home/$user/.ssh/authorized_keys"
 curtin in-target -- chown -R "$user:$user" "/home/$user/.ssh"
 
-# The build's SSH host key, the only one sshd offers (90-t3os.conf), so the
+# The build's SSH host key, the only one sshd offers (00-t3os.conf), so the
 # setup machine knows the box before it boots.
 rm -f "$t"/etc/ssh/ssh_host_*
 install -m 600 "$src/ssh_host_ed25519_key" "$t/etc/ssh/ssh_host_ed25519_key"
