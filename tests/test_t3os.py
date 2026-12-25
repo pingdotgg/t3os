@@ -329,6 +329,15 @@ class UpdateTests(CommandTests):
         self.assertEqual(t3os.history()[1], 1, "the broken line stays, and nothing else broke")
         self.assertEqual(self.run_command("update", "start")[0], 1, "nothing newer")
 
+        self.publish(NEXT)
+        self.assertEqual(self.run_command("update", "declined", NEXT.version)[0], 0)
+        self.assertIn("Waits since the last update: restart the PC", self.run_command("info")[1])
+        self.assertEqual(self.run_command("update", "start")[0], 0)
+        self.assertEqual(self.run_command("update", "done", stdin='{"applied": []}')[0], 0)
+        _, out = self.run_command("info")
+        self.assertIn(f"t3os: {NEXT.version}", out)
+        self.assertNotIn("Waits since the last update:", out)
+
     def test_the_stage_comes_from_the_new_release(self):
         for before, after in ((None, "alpha"), ("alpha", "beta"), ("beta", "")):
             self.history.write_text(json.dumps({**INSTALL, "version": None, "stage": before, "commit": None}) + "\n")
