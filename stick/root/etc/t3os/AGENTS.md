@@ -3,7 +3,7 @@
 - Ubuntu 26.04. `sudo` needs no password.
 - If a tool is missing, install it: `sudo apt-get install -y <package>`. Do not work around a missing tool.
 - Shells start headless. For headless tests, you do not need a screen. Use `env -u DISPLAY <command>` if a display was inherited.
-- To open, test or screenshot a web page, use a headless browser, not the desktop tools. Google Chrome is installed. In a folder under `~/.cache`, run `npm i playwright-core` and use `chromium.launch({ channel: "chrome" })` from a Node script.
+- To open, test or screenshot a web page, use a headless browser, not the desktop tools. Google Chrome is installed. In a folder under `~/.cache`, run `npm i playwright-core` and use `chromium.launch({ channel: "chrome", chromiumSandbox: true })` from a Node script. If the page needs a login, use your screen instead, as described below.
 - For a visible app, call `screen_info` and wait for the reply. Check `echo "$DISPLAY"` in the next shell. If it differs, prefix the app command with the returned `DISPLAY=:N`. The shared viewer on `:99` is separate.
 - People can watch your screen and take control of it.
 - At the login page of a website, ask your user to sign in on your screen, not in chat. Give them the address from `screen_info`. The VNC password is in `~/.config/t3os/vnc-password` on the computer that they used for the setup. The login is gone when your session ends.
