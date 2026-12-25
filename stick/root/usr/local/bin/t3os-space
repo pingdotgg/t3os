@@ -334,6 +334,23 @@ def own_dir() -> None:
         sys.exit(f"{DIR} does not belong to this user. Remove it: sudo rm -rf {DIR}")
 
 
+def served_space_ports() -> set[int]:
+    """Space VNC ports currently forwarded to localhost by `tailscale serve`."""
+    try:
+        out = subprocess.run(["tailscale", "serve", "status", "--json"], capture_output=True, text=True, timeout=5)
+        status = json.loads(out.stdout) if out.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
+        return set()
+    tcp = status.get("TCP") if isinstance(status, dict) else None
+    if not isinstance(tcp, dict):
+        return set()
+    return {
+        int(k) for k, entry in tcp.items()
+        if k.isdigit() and port(1) <= int(k) <= port(MAX) and isinstance(entry, dict)
+        and entry.get("TCPForward") in (f"localhost:{k}", f"127.0.0.1:{k}", f"[::1]:{k}")
+    }
+
+
 def daemon() -> None:
     os.makedirs(DIR, mode=0o700, exist_ok=True)
     own_dir()
@@ -346,6 +363,9 @@ def daemon() -> None:
         if old:  # a power cut can leave an empty file
             sweep(int(old[1]), os.path.basename(path))
         os.remove(path)
+    for p in sorted(served_space_ports()):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["tailscale", "serve", f"--tcp={p}", "off"], capture_output=True, timeout=5)
     subprocess.run(["systemctl", "--user", "stop", "t3os-space-*.slice"], capture_output=True)
     shutil.rmtree(f"{HOME}/.cache/t3os/spaces", ignore_errors=True)  # their Chrome profiles
     if os.path.exists(SOCK):

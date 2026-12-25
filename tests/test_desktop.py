@@ -4,6 +4,7 @@ Run: python3 -m unittest discover tests"""
 import importlib.machinery
 import importlib.util
 import io
+import json
 import os
 import re
 import socket
@@ -186,6 +187,40 @@ class SpaceDaemonTests(unittest.TestCase):
                 self.assertEqual((self.by_key / "session").read_text().strip(), self.space.display(n))
                 spaces.destroy(n)
                 self.assertEqual(spaces.live, {})
+
+    def test_daemon_turns_off_orphaned_tailscale_serve_ports(self):
+        payload = {"TCP": {
+            "5913": {"TCPForward": "localhost:5913"},
+            "5914": {"TCPForward": "127.0.0.1:5914"},
+            "5915": {"TCPForward": "[::1]:5915"},
+            "5916": {"TCPForward": "192.0.2.2:5916"},
+            "5999": {"TCPForward": "localhost:5999"},
+            "5432": {"TCPForward": "127.0.0.1:5432"},
+        }}
+        self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
+            mock.Mock(returncode=0, stdout=json.dumps(payload))
+            if argv[:3] == ["tailscale", "serve", "status"]
+            else mock.Mock(returncode=0, stdout="")
+        )
+        with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
+            self.space.daemon()
+        server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+        calls = [c.args[0] for c in self.mocks["subprocess"].run.call_args_list]
+        for p in (5913, 5914, 5915):
+            self.assertIn(["tailscale", "serve", f"--tcp={p}", "off"], calls)
+        for p in (5916, 5999, 5432):
+            self.assertNotIn(["tailscale", "serve", f"--tcp={p}", "off"], calls)
+
+    def test_daemon_starts_even_if_tailscale_serve_status_times_out(self):
+        self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
+            (_ for _ in ()).throw(subprocess.TimeoutExpired(argv, 5))
+            if argv[:3] == ["tailscale", "serve", "status"]
+            else mock.Mock(returncode=0, stdout="")
+        )
+        with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
+            self.space.daemon()
+        server.return_value.__enter__.return_value.serve_forever.assert_called_once()
 
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
