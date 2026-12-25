@@ -69,7 +69,6 @@ fi
 modified=$([[ -z $changes ]] && echo false || echo true)
 name=t3os-$version${release_stage:+-$release_stage}-${commit:0:7}
 [[ $modified == false ]] || name+=-modified
-out=${OUT_ISO:-$cache/$name.iso}
 
 # check_sha 256|512 reads "<hash>  <file>". Fedora has no shasum, older macOS no sha256sum.
 check_sha() {
@@ -186,6 +185,20 @@ if [[ ${1:-} == fetch ]]; then
   [[ -z $layer ]] || echo "build: $layer is ready"
   exit 0
 fi
+
+# Apply VM defaults only after reading the environment and T3OS_CONFIG.
+if [[ ${1:-} == vm ]]; then
+  OUT_ISO=${OUT_ISO:-$cache/vm.iso}
+  T3OS_HOME=${T3OS_HOME:-$cache/t3os}
+  T3OS_INSTALL_PING=${T3OS_INSTALL_PING:-0}
+  if [[ -z ${GITHUB_USER:-} ]]; then
+    SSH_KEYS_FILE=${SSH_KEYS_FILE:-$HOME/.ssh/id_ed25519.pub}
+  fi
+  if [[ -n ${SSH_KEYS_FILE:-} ]]; then
+    ssh-keygen -lf "$SSH_KEYS_FILE" >/dev/null || fail "set SSH_KEYS_FILE to an SSH public key file"
+  fi
+fi
+out=${OUT_ISO:-$cache/$name.iso}
 
 # Old settings sometimes escaped dollar signs for Bash. Never install a
 # broken console login silently.

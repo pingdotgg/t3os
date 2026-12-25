@@ -216,7 +216,8 @@ your PC. The same secrets are on your computer, in `~/.config/t3os/secrets` and
 You can try t3os without a USB drive. Do [step 1](#1-get-the-files), then run
 `stick/build-vm.sh`. The usual build in step 3 removes the previous USB installer
 ISO. The VM build keeps it, writes `stick/.cache/vm.iso` and uses a separate SSH
-host key. See the [QEMU example](../stick/README.md#try-the-installer-in-qemu).
+host key by default. Note the build ID printed at the end.
+See the [QEMU example](../stick/README.md#try-the-installer-in-qemu).
 
 Make a virtual machine on a computer with an Intel or AMD processor:
 
@@ -228,11 +229,16 @@ Make a virtual machine on a computer with an Intel or AMD processor:
 
 Start it. The install begins by itself, because the disk is empty. After a few minutes
 the machine restarts. Remove the ISO from its CD drive then. If it starts from the ISO
-again, the screen says that the disk is not empty: remove the ISO and restart. Then go on
-with [step 5](#5-connect). For the rest of the setup, run
-`export T3OS_HOME="$PWD/stick/.cache/t3os"` in the VM setup terminal. Use the
-VM's hostname and the absolute path to `stick/.cache/t3os/known_hosts` in your
-SSH config. When you delete the machine, delete the ISO too. It holds your keys.
+again, the screen says that the disk is not empty: remove the ISO and restart.
+
+On a bridged network, run `export T3OS_HOME="$PWD/stick/.cache/t3os"` on the
+host (or use the directory you chose for the build). In [step 5](#5-connect),
+use `stick/wait.sh <user> <build-id>` without the final `t3os`. The VM gets
+a name such as `t3os-5678`. If it has already finished first boot, use
+`stick/find.sh`. Use the VM's hostname and the absolute path to
+`$T3OS_HOME/known_hosts` in your SSH config.
+
+When you delete the machine, delete the ISO too. It holds your keys.
 
 We tested this with QEMU and KVM on Linux, also with the disk and CD drive that Proxmox
 uses by default. We did not test VirtualBox, VMware or Hyper-V. A Mac with Apple silicon

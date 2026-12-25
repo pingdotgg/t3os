@@ -195,6 +195,29 @@ finish: subiquity/Late/run: Command returned non-zero exit status 1.
 
 
 class StageTests(unittest.TestCase):
+    def test_vm_build_respects_config_without_a_default_login_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            stick = tmp / "stick"
+            shutil.copytree(STICK, stick, ignore=shutil.ignore_patterns(".cache"))
+            (tmp / "VERSION").write_text(f"version=0.0.1\nstage=alpha\ncommit={'a' * 40}\n")
+            for name in ("bin", "docs", "README.md", "UPDATING.md"):
+                (tmp / name).symlink_to(STICK.parent / name)
+            key = tmp / "login.pub"
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmp / "login"], check=True)
+            config = tmp / "build.env"
+            config.write_text("SSH_KEYS_FILE=~/login.pub\nT3OS_HOME=~/vm-keys\nT3OS_INSTALL_PING=1\n")
+            # Stop at the first download, after the settings and keys have been staged.
+            (tmp / "curl").write_text("#!/bin/sh\nexit 1\n")
+            (tmp / "curl").chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": str(tmp), "BASE_ISO": "unused",
+                   "T3OS_USER": "tester", "T3OS_CONFIG": str(config)}
+            subprocess.run([stick / "build-vm.sh"], env=env, capture_output=True)
+            stage = stick / ".cache/stage/t3os"
+            self.assertEqual((stage / "authorized_keys").read_text(), key.read_text())
+            self.assertTrue((tmp / "vm-keys/ssh_host_ed25519_key.pub").is_file())
+            self.assertIn("T3OS_INSTALL_PING=1", (stage / "settings").read_text())
+
     def test_private_umask_keeps_system_files_public_and_credentials_private(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
