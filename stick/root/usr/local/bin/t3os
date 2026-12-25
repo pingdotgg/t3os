@@ -155,7 +155,11 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
             # If the download failed, keep older guides but never a withdrawn one.
             release = tarball(old).release
             if current.release == newest or (release and number(release.version) >= number(newest.version)):
-                old.unlink(missing_ok=True)
+                try:
+                    old.unlink(missing_ok=True)
+                except OSError:
+                    warning = "Could not remove a cached guide. Offline advice may be out of date. "
+                    return (current, warning) if current.release == newest else (installed, note + warning)
         if current.release == newest:
             return current, ""
     saved = [copy for copy in map(tarball, CACHE.glob("t3os-*.tar.gz")) if copy.release]

@@ -147,10 +147,14 @@ class ReleaseTests(CommandTests):
         self.assertIn("advice from 0.0.1", self.run_command("guide", "catches")[1])
         self.assertEqual(self.server.asked, ["/releases/latest/download/VERSION"])
 
-    def test_a_withdrawn_release_does_not_come_back_offline(self):
-        for latest, download, expected in ((NEW, True, NEW), (OLD, True, OLD), (NEW, False, OLD)):
-            with self.subTest(latest=latest.version, download=download):
-                self.publish(NEXT)
+    def test_the_guide_never_falls_back_to_a_withdrawn_release(self):
+        for cached, latest, download, expected in (
+                (NEXT, NEW, True, NEW),
+                (NEXT, OLD, True, OLD),
+                (NEXT, NEW, False, OLD),
+                (NEW, NEXT, False, NEW)):
+            with self.subTest(cached=cached.version, latest=latest.version, download=download):
+                self.publish(cached)
                 self.run_command("guide")
                 self.publish(latest)
                 if not download:
