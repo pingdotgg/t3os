@@ -1,7 +1,0 @@
-[Unit]
-Description=Update Codex and Claude Code to their latest releases
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/t3os-update-agents
-TimeoutStartSec=15min

@@ -1,4 +1,0 @@
-# t3os removes snap at first boot. No package may bring it back.
-Package: snapd
-Pin: release a=*
-Pin-Priority: -10

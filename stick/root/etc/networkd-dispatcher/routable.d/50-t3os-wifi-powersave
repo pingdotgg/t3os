@@ -1,5 +1,0 @@
-#!/bin/sh
-# Wi-Fi power saving makes the box slow to answer (117 ms pings on one laptop),
-# and some chips (MT7925) turn it back on. Turn it off on every connect.
-case "$IFACE" in wl*) iw dev "$IFACE" set power_save off ;; esac
-exit 0

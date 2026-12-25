@@ -1,4 +1,0 @@
-# A second authenticated time source next to Ubuntu's. One line for each IP
-# version, because on one Wi-Fi network only IPv6 worked at first.
-server time.cloudflare.com iburst nts ipv4
-server time.cloudflare.com iburst nts ipv6

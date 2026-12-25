@@ -1,6 +1,0 @@
-[Unit]
-Description=Recover a lost network (netplan, then Tailscale)
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/net-watchdog

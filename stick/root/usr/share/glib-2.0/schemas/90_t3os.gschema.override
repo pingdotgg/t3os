@@ -1,3 +1,0 @@
-# The same for apps that ask GNOME settings.
-[org.gnome.desktop.interface]
-color-scheme='prefer-dark'

@@ -1,4 +1,0 @@
-#!/bin/sh
-# The t3os version at each SSH login, under Ubuntu's welcome line.
-release=$(/usr/local/lib/t3os/release 2>/dev/null) && printf '\n  t3os %s\n' "$release"
-exit 0

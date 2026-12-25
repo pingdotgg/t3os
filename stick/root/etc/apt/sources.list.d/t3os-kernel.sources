@@ -1,9 +1,0 @@
-# Linux 7.3 updates for Ubuntu 26.04. The installer takes 7.3 from Ubuntu 26.10,
-# so 26.04's own archive never updates it. The pin in preferences.d/t3os-kernel
-# limits this source to kernel packages. Remove both when 26.04 ships 7.3.2 or newer.
-Types: deb
-URIs: http://archive.ubuntu.com/ubuntu
-Suites: stonking-updates stonking-security
-Components: main
-Architectures: amd64
-Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

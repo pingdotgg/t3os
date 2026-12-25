@@ -1,7 +1,0 @@
-#!/bin/sh
-# Chrome fills the agent screen, unless the caller gives it a size.
-case " $*" in
-  *" --headless"* | *" --window-"* | *" --start-"* | *" --kiosk"*) ;;
-  *) [ -z "$DISPLAY" ] || set -- --start-maximized "$@" ;;
-esac
-exec /usr/bin/google-chrome-stable "$@"
