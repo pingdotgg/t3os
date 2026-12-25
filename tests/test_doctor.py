@@ -47,6 +47,70 @@ class ShellTests(unittest.TestCase):
             self.assertEqual(doctor.shell_node(box), (doctor.OK, "v22.0.0"))
 
 
+class DesktopMcpTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.box = object.__new__(doctor.Box)
+        self.box.home, self.box.env = Path(tmp.name), {"HOME": tmp.name}
+        self.script = "/usr/local/lib/t3os/desktop_mcp.py"
+        self.command = ["/usr/bin/python3", self.script]
+        server = {"command": self.command[0], "args": [self.script]}
+        (self.box.home / ".claude.json").write_text(json.dumps({"mcpServers": {"desktop": server}}))
+        self.config = self.box.home / ".codex/config.toml"
+        self.config.parent.mkdir()
+        self.settings = (f'[mcp_servers.desktop]\ncommand="/usr/bin/python3"\nargs=["{self.script}"]\n'
+                         'default_tools_approval_mode="approve"\n')
+        probe = mock.patch.object(doctor, "mcp_tools", return_value=(["screenshot", "screen_info"], ""))
+        self.probe = probe.start()
+        self.addCleanup(probe.stop)
+
+    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib")
+    def test_codex_settings_are_checked_even_when_claude_works(self):
+        for settings, status, detail in (
+            (self.settings, doctor.OK, "Claude Code and Codex"),
+            ("", doctor.FAIL, "not set up in Codex"),
+            ("\ufeff" + self.settings, doctor.OK, "Claude Code and Codex"),
+            ("[broken", doctor.FAIL, "could not read Codex settings"),
+            (self.settings + 'disabled_tools=["screenshot"]', doctor.FAIL, "missing screenshot"),
+            (self.settings + 'enabled_tools=["click"]', doctor.FAIL, "missing screen_info"),
+            (self.settings + 'enabled_tools=[]', doctor.FAIL, "missing screen_info"),
+            (self.settings + "enabled=false\n", doctor.FAIL, "disabled in Codex"),
+            (self.settings.replace(self.script, "/missing.py"), doctor.FAIL, "Codex does not point"),
+            (self.settings.replace("/usr/bin/python3", "/other"), doctor.FAIL, "Codex does not point"),
+            (self.settings.replace("default_tools", "# default_tools"), doctor.FAIL, "Codex asks"),
+        ):
+            with self.subTest(settings=settings):
+                self.config.write_text(settings)
+                self.probe.reset_mock()
+                result, message = doctor.screen_desktop_mcp(self.box)
+                self.assertEqual(result, status)
+                self.assertIn(detail, message)
+                self.probe.assert_called_once_with(self.command, self.box.env)
+
+    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib")
+    def test_a_different_codex_server_must_have_the_desktop_tools(self):
+        self.config.write_text(self.settings.replace("/usr/bin/python3", "/opt/t3os/desktop-mcp/bin/python"))
+        self.probe.side_effect = [(["screenshot", "screen_info"], ""), (["screenshot"], "")]
+        self.assertEqual(doctor.screen_desktop_mcp(self.box), (doctor.FAIL, "Codex desktop server: missing screen_info"))
+
+    def test_older_python_asks_codex_to_read_the_settings(self):
+        self.config.write_text(self.settings)
+        out = ("desktop\n  enabled: true\n  transport: stdio\n  command: /usr/bin/python3\n"
+               f"  args: {self.script}\n  default_tools_approval_mode: approve\n")
+        with mock.patch.dict(sys.modules, tomllib=None), mock.patch.object(doctor, "run") as run:
+            run.return_value = (0, out, "")
+            self.assertEqual(doctor.screen_desktop_mcp(self.box)[0], doctor.OK)
+            run.assert_called_once_with(["codex", "mcp", "get", "desktop"], env=mock.ANY)
+            self.assertFalse(Path(run.call_args.kwargs["env"]["CODEX_HOME"]).exists())
+            run.return_value = (0, out + "  enabled_tools: click, screen_info\n", "")
+            self.assertIn("missing screenshot", doctor.screen_desktop_mcp(self.box)[1])
+            run.return_value = (1, "", "Error: failed to load bootstrap configuration")
+            self.assertIn("could not read Codex settings", doctor.screen_desktop_mcp(self.box)[1])
+            run.return_value = (0, "desktop (disabled)\n", "")
+            self.assertIn("disabled in Codex", doctor.screen_desktop_mcp(self.box)[1])
+
+
 class ParserTests(unittest.TestCase):
     def test_parse_etime(self):
         self.assertEqual(doctor.parse_etime("05:09"), 309)

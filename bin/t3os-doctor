@@ -760,23 +760,72 @@ def mcp_tools(command: List[str], env: Dict[str, str]) -> Tuple[List[str], str]:
     return [], last_line(proc.stderr) or f"exit {proc.returncode}"
 
 
+def codex_desktop(box: Box) -> Optional[dict]:
+    settings = read(box.home / ".codex/config.toml").lstrip("\ufeff")
+    if not settings:
+        return {}
+    try:
+        import tomllib
+    except ImportError:  # Python 3.9 and 3.10. Codex's --json omits the approval mode.
+        # Codex writes state on startup. Keep it out of the user's profile.
+        with tempfile.TemporaryDirectory() as home:
+            (Path(home) / "config.toml").write_text(settings, encoding="utf-8")
+            rc, out, err = run(["codex", "mcp", "get", "desktop"], env={**box.env, "CODEX_HOME": home})
+        if rc != 0:
+            return {} if "No MCP server named" in err else None
+        if out.strip() == "desktop (disabled)":
+            return {"enabled": False}
+        fields = dict(re.findall(r"^  (\w+): (.*)$", out, re.M))
+        for key in ("enabled_tools", "disabled_tools"):
+            if key in fields:
+                fields[key] = fields[key].split(", ")
+        return {**fields, "enabled": fields.get("enabled") == "true", "args": [fields.get("args")]}
+    try:
+        config = tomllib.loads(settings)
+        return config.get("mcp_servers", {}).get("desktop", {})
+    except (ValueError, AttributeError):
+        return None
+
+
 @check("screen", "desktop-mcp", linux_only=True)
 def screen_desktop_mcp(box: Box) -> Result:
     try:
         claude = (json.loads(read(box.home / ".claude.json", "{}")).get("mcpServers") or {}).get("desktop")
     except ValueError:
         claude = None
-    codex = re.search(r"^\[mcp_servers\.desktop\]\n(.*?)(?=^\[|\Z)", read(box.home / ".codex/config.toml"),
-                      re.M | re.S)
-    problems = [] if claude else ["not set up in Claude Code"]
-    if not codex:
-        problems.append("not set up in Codex")
-    elif 'default_tools_approval_mode = "approve"' not in codex.group(1):
-        problems.append("Codex asks at each call, and `codex exec` cannot answer")
-    if claude:
-        tools, error = mcp_tools([claude.get("command", "")] + claude.get("args", []), box.env)
-        if "screenshot" not in tools:
-            problems.append("the desktop server does not start: " + (error or "no screenshot tool"))
+    problems = []
+    checked = {}
+    for name, server in (("Claude Code", claude), ("Codex", codex_desktop(box))):
+        if name == "Codex" and server is None:
+            problems.append("could not read Codex settings")
+            continue
+        if not isinstance(server, dict) or not server:
+            problems.append(f"not set up in {name}")
+            continue
+        if server.get("enabled", True) is not True:
+            problems.append(f"desktop disabled in {name}")
+            continue
+        if name == "Codex" and server.get("default_tools_approval_mode") != "approve":
+            problems.append("Codex asks at each call, and `codex exec` cannot answer")
+        # Only run the commands installed by desktop.sh, including its old venv.
+        python = server.get("command")
+        args = ["/usr/local/lib/t3os/desktop_mcp.py"]
+        if python not in ("/usr/bin/python3", "/opt/t3os/desktop-mcp/bin/python") or server.get("args") != args:
+            problems.append(f"{name} does not point to the t3os desktop server")
+            continue
+        if python not in checked:
+            checked[python] = mcp_tools([python] + args, box.env)
+        tools, error = checked[python]
+        if name == "Codex":
+            enabled = server.get("enabled_tools", tools)
+            disabled = server.get("disabled_tools", [])
+            if not isinstance(enabled, list) or not isinstance(disabled, list):
+                problems.append("invalid Codex tool filters")
+                continue
+            tools = [tool for tool in tools if tool in enabled and tool not in disabled]
+        missing = [tool for tool in ("screen_info", "screenshot") if tool not in tools]
+        if missing:
+            problems.append(f"{name} desktop server: " + (error or "missing " + ", ".join(missing)))
     return (FAIL, "; ".join(problems)) if problems else (OK, "Claude Code and Codex")
 
 
