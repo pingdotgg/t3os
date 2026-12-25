@@ -130,6 +130,7 @@ class SpaceDaemonTests(unittest.TestCase):
                                     HOME=tmp.name, sweep=mock.DEFAULT, in_space=mock.DEFAULT, subprocess=mock.DEFAULT,
                                     time=mock.DEFAULT, keep_awake=mock.DEFAULT)
         self.mocks = mocks.start()
+        self.mocks["time"].monotonic.return_value = 0.0
         self.addCleanup(mocks.stop)
 
     def test_a_folder_in_tmp_from_another_account_is_refused(self):
@@ -211,8 +212,9 @@ class SpaceDaemonTests(unittest.TestCase):
         for p in (5916, 5999, 5432):
             self.assertNotIn(["tailscale", "serve", f"--tcp={p}", "off"], calls)
 
-    def test_daemon_starts_even_if_tailscale_serve_status_times_out(self):
+    def test_daemon_starts_even_if_tailscale_serve_times_out(self):
         self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        # Status timeout does not block startup.
         self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
             (_ for _ in ()).throw(subprocess.TimeoutExpired(argv, 5))
             if argv[:3] == ["tailscale", "serve", "status"]
@@ -221,6 +223,41 @@ class SpaceDaemonTests(unittest.TestCase):
         with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
             self.space.daemon()
         server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+
+        # A timed-out per-port disable stops further disable calls and still starts the server.
+        payload = {"TCP": {
+            "5913": {"TCPForward": "localhost:5913"},
+            "5914": {"TCPForward": "localhost:5914"},
+        }}
+        self.mocks["subprocess"].run.reset_mock()
+        self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
+            mock.Mock(returncode=0, stdout=json.dumps(payload))
+            if argv[:3] == ["tailscale", "serve", "status"]
+            else (_ for _ in ()).throw(subprocess.TimeoutExpired(argv, 5))
+            if argv[:2] == ["tailscale", "serve"]
+            else mock.Mock(returncode=0, stdout="")
+        )
+        with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
+            self.space.daemon()
+        server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+        calls = [c.args[0] for c in self.mocks["subprocess"].run.call_args_list]
+        self.assertIn(["tailscale", "serve", "--tcp=5913", "off"], calls)
+        self.assertNotIn(["tailscale", "serve", "--tcp=5914", "off"], calls)
+
+        # Shared cleanup deadline caps total time spent on slow disable calls.
+        self.mocks["time"].monotonic.side_effect = [0.0, 0.0, 10.5]
+        self.mocks["subprocess"].run.reset_mock()
+        self.mocks["subprocess"].run.side_effect = lambda argv, **kw: (
+            mock.Mock(returncode=0, stdout=json.dumps(payload))
+            if argv[:3] == ["tailscale", "serve", "status"]
+            else mock.Mock(returncode=0, stdout="")
+        )
+        with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
+            self.space.daemon()
+        server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+        calls = [c.args[0] for c in self.mocks["subprocess"].run.call_args_list]
+        self.assertIn(["tailscale", "serve", "--tcp=5913", "off"], calls)
+        self.assertNotIn(["tailscale", "serve", "--tcp=5914", "off"], calls)
 
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")

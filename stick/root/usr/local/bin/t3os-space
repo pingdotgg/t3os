@@ -363,9 +363,16 @@ def daemon() -> None:
         if old:  # a power cut can leave an empty file
             sweep(int(old[1]), os.path.basename(path))
         os.remove(path)
-    for p in sorted(served_space_ports()):
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["tailscale", "serve", f"--tcp={p}", "off"], capture_output=True, timeout=5)
+    if stale := sorted(served_space_ports()):
+        deadline = time.monotonic() + 10
+        for p in stale:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                subprocess.run(["tailscale", "serve", f"--tcp={p}", "off"], capture_output=True, timeout=min(5, left))
+            except (OSError, subprocess.TimeoutExpired):
+                break
     subprocess.run(["systemctl", "--user", "stop", "t3os-space-*.slice"], capture_output=True)
     shutil.rmtree(f"{HOME}/.cache/t3os/spaces", ignore_errors=True)  # their Chrome profiles
     if os.path.exists(SOCK):
