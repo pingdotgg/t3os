@@ -357,7 +357,8 @@ anyone connects a disk with an older Ubuntu again, read
 **The box's screen has one colored bar.** Pink: it works, wait. Yellow: nothing broke, but
 the user has to do something, and the screen says what. Red: something broke. Yellow and red
 screens end with a code such as `DISK-NOT-EMPTY`. Ask for a photo of them. `stick/screen.sh`
-and `stick/early.sh` have each code. The full log is on Alt+F1.
+and `stick/early.sh` have each code. Before the t3os screen appears, boot messages are on
+Alt+F9; after that, the full log is on Alt+F1.
 
 Guide the user one step at a time:
 

@@ -51,8 +51,8 @@ if [ -d "$src/debs" ]; then
   curtin in-target -- update-grub
 fi
 
-# Ubuntu's installer copies `console=` to the new system. There, a start that fails must
-# show its messages on the screen.
+# Remove `console=tty9` from the installed system: Ubuntu copies boot flags over,
+# and a failed boot on the installed PC must show its messages on the main screen.
 sed -i 's/ *console=tty9//g' "$t/etc/default/grub" "$t"/etc/default/grub.d/*.cfg "$t/boot/grub/grub.cfg" || true
 
 # Ethernet here. Wi-Fi comes from t3os-wifi.service at every boot, for
