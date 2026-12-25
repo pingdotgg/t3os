@@ -230,6 +230,7 @@ again, the screen says that the disk is not empty: remove the ISO and restart. T
 with [step 5](#5-connect). When you delete the machine, delete the ISO too. It holds your
 keys and passwords.
 
-We tested this with QEMU and KVM on Linux, also with the disk and CD drive that Proxmox
-uses by default. We did not test VirtualBox, VMware or Hyper-V. A Mac with Apple silicon
-does not work, because it has another kind of processor.
+We tested this with QEMU and KVM on Linux, Proxmox, and Hyper-V (Generation 2 with Secure
+Boot set to `Microsoft UEFI Certificate Authority`, static memory, and an External virtual
+switch). We did not test VirtualBox or VMware. A Mac with Apple silicon does not work,
+because it has another kind of processor.
