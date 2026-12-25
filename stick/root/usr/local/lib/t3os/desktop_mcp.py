@@ -255,21 +255,26 @@ def tool(fn):
     return fn
 
 
+def check_screen(d: str, kind: str) -> None:
+    try:
+        probe = subprocess.run(["xdpyinfo", "-display", d], capture_output=True, timeout=2)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{kind.capitalize()} screen {d} did not answer X11 within 2 seconds.") from None
+    if probe.returncode:
+        raise RuntimeError(f"Cannot connect to {kind} screen {d}.")
+
+
 @tool
 def screen_info() -> str:
     """Get the screen for this session. Call this before you start a GUI app.
     It returns DISPLAY and how a person can watch the screen. The reply also
     tells you how shell commands reach this screen."""
     if SHARED_DISPLAY:
+        check_screen(SHARED_DISPLAY, "shared")
         return f"Shared screen DISPLAY={SHARED_DISPLAY}."
     s = current()
     d, host = s["display"], os.uname().nodename
-    try:
-        probe = subprocess.run(["xdpyinfo", "-display", d], capture_output=True, timeout=2)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f"Private screen {d} did not answer X11 within 2 seconds.") from None
-    if probe.returncode:
-        raise RuntimeError(f"Cannot connect to private screen {d}.")
+    check_screen(d, "private")
     shell = f'Run `echo "$DISPLAY"` in the next shell. If it differs, prefix GUI commands with DISPLAY={d}.'
     return told(f"Private screen: space {s['n']}, DISPLAY={d}. {shell} To watch: vnc://{host}:{s['port']} "
                 f"on the tailnet (without one, SSH tunnel to port {s['port']}), or t3os on the "
