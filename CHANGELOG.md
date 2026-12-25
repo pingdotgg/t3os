@@ -19,6 +19,30 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## v0.0.4
+
+On an installed PC, an agent started from another agent's shell now gets its own private
+screen. New installs also start with a calm message instead of Linux boot output.
+
+### On a box you already have
+
+**nested-agent-screens: a nested agent gets its own screen instead of the outer agent's**
+- Why: when Claude Code started Codex from its shell (or the other way round), the inner
+  agent's shell commands used the outer agent's `DISPLAY`, so apps it opened were missing
+  from its own screenshots
+- Do: install `/usr/local/lib/t3os/agent-shell.sh`,
+  `/etc/claude-code/managed-settings.json`, `/usr/local/sbin/t3os-desktop-setup`, and
+  `/usr/local/bin/t3os-doctor`, then run `sudo t3os-desktop-setup` to update Codex settings
+- Restarts: nothing (only new agent sessions pick up the change)
+- Check: `grep T3OS_AGENT /etc/codex/managed_config.toml` prints `"codex"`, and
+  `t3os doctor` prints no `screen.agent-shell` line
+
+### New installs only
+
+- **Calm start screen:** the installer shows a short "Starting t3os" message until the
+  t3os screen appears, sending normal Linux boot messages to Alt+F9 while keeping serious
+  kernel errors on the main screen.
+
 ## v0.0.3
 
 On an installed PC, this fixes false orphan warnings in `t3os doctor`. New installs

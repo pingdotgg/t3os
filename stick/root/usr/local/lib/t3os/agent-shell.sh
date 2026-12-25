@@ -2,8 +2,8 @@
 # Codex uses BASH_ENV. Bash skips it when stdin is a socket, and Claude passes
 # one for commands with a heredoc, so its SessionStart hook also sources this
 # file before each command. Use only builtins, even on repeats.
-# An agent that another agent started has the IDs of both. The settings of each agent set
-# T3OS_AGENT, so that is the inner one.
+# A nested agent inherits both session IDs; T3OS_AGENT comes from the inner agent's
+# own settings, so use it to pick the inner session ID.
 case ${T3OS_AGENT:-} in
   claude) _t3os_key=${CLAUDE_CODE_SESSION_ID:-} ;;
   codex) _t3os_key=${CODEX_THREAD_ID:-} ;;
@@ -18,7 +18,7 @@ if [[ $_t3os_key =~ ^[a-zA-Z0-9-]{1,64}$ ]]; then
     unset DISPLAY
   elif [[ -n ${T3OS_SCREEN:-} && ${DISPLAY:-} == "${T3OS_SCREEN#* }" &&
     ${T3OS_SCREEN% *} != "$_t3os_key" ]]; then
-    unset DISPLAY # the screen of the agent that started this one
+    unset DISPLAY # inherited from the outer agent, not set explicitly
   fi
   if [[ -z ${DISPLAY:-} && -r /tmp/t3os-spaces/by-key/$_t3os_key ]] &&
     read -r _t3os_display <"/tmp/t3os-spaces/by-key/$_t3os_key" &&
