@@ -29,7 +29,7 @@ printf "${BROKEN:-packages}" >"$out"
 XORRISO = """#!/bin/sh
 echo "$*" >>"$HOME/xorriso"
 while [ $# -gt 1 ]; do
-  case $1 in -extract) cp "$HOME/sources" "$3" ;; -outdev) echo iso >"$2" ;; esac
+  case $1 in -extract) cp "$HOME/sources" "$3" ;; -outdev) echo iso >"$2"; [ -z "$FULL" ] || exit 1 ;; esac
   shift
 done
 """
@@ -182,6 +182,39 @@ class LayerTests(unittest.TestCase):
         result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not have the layers", result.stderr)
+
+    def test_settings_that_the_pc_would_refuse_stop_the_build(self):
+        layer = {"T3OS_LAYER": str(self.tmp / "id.pub")}
+        for password, good in (("1234567", False), ("12345678", True), ("éééé", True), ("a" * 63, True),
+                               ("a" * 64, True), ("z" * 64, False), ("a" * 65, False)):
+            with self.subTest(password=password):
+                result = self.build(**layer, WIFI_SSID="Home", WIFI_PASS=password)
+                self.assertEqual(result.returncode == 0, good, result.stderr)
+                self.assertEqual("Wi-Fi password must have" in result.stderr, not good)
+        # Ubuntu's installer has no old names. macOS still uses some.
+        for zone, name in (("Asia/Calcutta", "Asia/Kolkata"), ("Europe/Amsterdam", "Europe/Amsterdam"), ("UTC", "Etc/UTC")):
+            with self.subTest(zone=zone):
+                self.assertEqual(self.build(**layer, T3OS_TIMEZONE=zone).returncode, 0)
+                self.assertIn(f"\ntimezone: {name}\n", (self.cache / "stage/autoinstall.yaml").read_text())
+        for zone in ("Mars/Base", "europe/berlin", "Asia"):
+            with self.subTest(zone=zone):
+                self.assertIn("there is no time zone", self.build(**layer, T3OS_TIMEZONE=zone).stderr)
+
+    def test_says_which_ssh_keys_it_skips(self):
+        keys = self.tmp / "keys"
+        keys.write_text('# mine\n\nssh-ed25519 AAAA test\nfrom="10.0.0.0/8" ssh-ed25519 BBBB\n')
+        for file, warns in ((keys, True), (self.tmp / "id.pub", False)):
+            result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), SSH_KEYS_FILE=str(file))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual("skipped 1 lines" in result.stderr, warns)
+
+    def test_a_failed_build_leaves_no_iso(self):
+        layer = {"T3OS_LAYER": str(self.tmp / "id.pub")}
+        result = self.build(**layer, FULL="1")
+        self.assertIn("could not write the ISO", result.stderr)
+        self.assertEqual(list(self.cache.glob("t3os-*.iso*")), [])
+        self.assertEqual(self.build(**layer).returncode, 0)
+        self.assertEqual(len(list(self.cache.glob("t3os-*.iso"))), 1)
 
     def test_the_layer_and_first_boot_install_the_same_packages(self):
         lists = re.findall(r"^(\w+)=", (STICK / "root/usr/local/lib/t3os/packages.sh").read_text(), re.M)

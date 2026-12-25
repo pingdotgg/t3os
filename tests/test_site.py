@@ -1,6 +1,8 @@
 """The letter and the setup prompt are in the README and on t3os.dev. They must stay the same."""
 import html
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -30,6 +32,20 @@ class SiteTests(unittest.TestCase):
         link = html.unescape(re.search(r'<a class="open" href="([^"]+)"', PAGE).group(1))
         self.assertEqual(link.split("?")[0], "https://app.t3.codes/new")
         self.assertEqual(parse_qs(urlsplit(link).query), {"prompt": [prompt]})
+
+    def test_a_failed_download_leaves_no_folder(self):
+        command = re.search(r"^curl .*t3os\.tar\.gz.*$", README, re.M).group()
+        self.assertIn(f"\n{command}\n", (ROOT / "docs/setup-by-hand.md").read_text())
+        # The next line of the prompt says to use ~/t3os if it exists.
+        for curl, works in (("tar czf ~/t3os.tar.gz -C ~/new t3os", True), ("return 22", False),
+                            ("echo cut >~/t3os.tar.gz; return 18", False)):
+            with self.subTest(curl=curl), tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "new/t3os/setup").mkdir(parents=True)
+                result = subprocess.run(["bash", "-c", f"curl() {{ {curl}; }}\n{command}"], capture_output=True,
+                                        env={"HOME": tmp, "PATH": "/usr/bin:/bin"})
+                self.assertEqual(result.returncode == 0, works, result.stderr)
+                self.assertEqual(Path(tmp, "t3os").exists(), works)
+                self.assertEqual(Path(tmp, "t3os/setup").exists(), works)
 
     def test_files_on_the_page_exist(self):
         for path in re.findall(r'(?:href="|url\(|t3os\.dev)(/[\w./-]+\.\w+)', PAGE):

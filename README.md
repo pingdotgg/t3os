@@ -47,7 +47,7 @@ Codex. Paste this:
 
 ```text
 Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
-mkdir ~/t3os && curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz | tar xz -C ~
+curl -fsSL -o ~/t3os.tar.gz https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz && mkdir ~/t3os && tar xzf ~/t3os.tar.gz -C ~ && rm ~/t3os.tar.gz
 If ~/t3os already exists, use that folder.
 ```
 

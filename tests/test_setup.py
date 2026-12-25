@@ -26,6 +26,7 @@ lsblk() {
       TRAN,TYPE*)
         if [[ $scenario == changed && -z $mounted ]]; then echo "usb disk Other 16G"
         else echo "usb disk USB 16G"; fi ;;
+      SIZE) if [[ $scenario == small ]]; then echo 9; else echo 10; fi ;;
       MODEL,SIZE) echo "USB          16G" ;;
       NAME,SIZE,LABEL*) echo "test 16G PHOTOS" ;;
       NAME,TYPE,MOUNTPOINTS)
@@ -64,7 +65,7 @@ PATH=/nonexistent
         result = self.flash("ok")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("umount\npython3", result.stdout)
-        for case in ("busy", "remounted", "probe", "root", "holder", "changed"):
+        for case in ("busy", "remounted", "probe", "root", "holder", "changed", "small"):
             with self.subTest(case=case):
                 result = self.flash(case)
                 self.assertNotEqual(result.returncode, 0)
@@ -108,19 +109,24 @@ ping() { return 1; }
 curl() { test "$https" = up; }
 tailscale() { echo "{\"BackendState\": \"${state:-Running}\"}"; }
 logger() { :; }
-systemctl() { echo "$*"; }
+systemctl() { if [ "$1" = -q ]; then [ -z "$disabled" ]; else echo "$*"; fi; }
 netplan() { echo "$*"; }
 """
         with tempfile.TemporaryDirectory() as tmp:
-            def check(https, state="Running"):
+            def check(https, state="Running", disabled=""):
                 return subprocess.check_output(["sh", "-c", mocks + script], cwd=tmp,
-                                               env={"https": https, "state": state}, text=True)
+                                               env={"https": https, "state": state, "disabled": disabled}, text=True)
             Path(tmp, "count").write_text("1")
             self.assertEqual(check("up"), "")
             self.assertEqual(Path(tmp, "count").read_text().strip(), "0")
             for state in ("NeedsLogin", "NeedsMachineAuth", "Stopped"):  # `tailscale down` is Stopped
                 self.assertEqual(check("up", state), "", state)
             self.assertEqual(check("up", "NoState"), "restart tailscaled\n")
+            self.assertEqual(check("up", "NoState", disabled="yes"), "")
+            off = "".join(check("down", disabled="yes") for _ in range(8))
+            self.assertEqual(off.count("apply"), 3)
+            self.assertNotIn("tailscaled", off)
+            Path(tmp, "count").write_text("0")
             actions = "".join(check("down") for _ in range(10))
             self.assertEqual(actions.count("apply"), 4)
             self.assertNotIn("reboot", actions)

@@ -212,7 +212,23 @@ ping=1
 zone=${T3OS_TIMEZONE:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
 zone=${zone:-UTC}
 [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]] || fail "T3OS_TIMEZONE '$zone' is not a time zone name"
+# Ubuntu's installer stops at a zone that it does not know. That includes old names, and a Mac
+# still uses some, such as Asia/Calcutta. So use today's name for the zone.
+tz=/usr/share/zoneinfo
+if [[ -r $tz/zone.tab && -r $tz/tzdata.zi ]]; then
+  known=$(awk -v z="$zone" 'FILENAME ~ /zone.tab$/ { if ($3 == z) { print z; exit } next }
+    $1 == "Z" && $2 == z { print z; exit }
+    $1 == "L" && $3 == z { print $2; exit }' $tz/zone.tab $tz/tzdata.zi)
+  [[ -n $known ]] || fail "there is no time zone '$zone'. Set T3OS_TIMEZONE to a name such as America/New_York"
+  zone=$known
+fi
 [[ -z ${WIFI_PASS_FILE:-} ]] || WIFI_PASS=$(cat "$WIFI_PASS_FILE")
+# The rule of netplan. With any other password, it refuses all network settings on the PC,
+# also those for Ethernet.
+if [[ -n ${WIFI_SSID:-} && -n ${WIFI_PASS:-} && ! $WIFI_PASS =~ ^[0-9A-Fa-f]{64}$ ]]; then
+  bytes=$(printf %s "$WIFI_PASS" | wc -c)
+  ((bytes >= 8 && bytes <= 63)) || fail "the Wi-Fi password must have 8 to 63 characters"
+fi
 [[ -z ${TS_AUTHKEY_FILE:-} ]] || TS_AUTHKEY=$(tr -d '[:space:]' <"$TS_AUTHKEY_FILE")
 
 fetch_iso
@@ -253,6 +269,8 @@ echo "build: t3os $release"
 # Who may log in over SSH.
 if [[ -n ${SSH_KEYS_FILE:-} ]]; then
   grep -E '^(ssh-|ecdsa-|sk-)' "$SSH_KEYS_FILE" >"$stage/t3os/authorized_keys" || true
+  skipped=$(grep -cvE '^(ssh-|ecdsa-|sk-|[[:space:]]*(#|$))' "$SSH_KEYS_FILE" || true)
+  [[ ${skipped:-0} == 0 ]] || echo "build: WARNING: skipped $skipped lines of $SSH_KEYS_FILE. Each line must start with the type of the key, without options such as from=" >&2
 elif [[ -n ${GITHUB_USER:-} ]]; then
   curl -fsS "https://github.com/$GITHUB_USER.keys" | awk 'NF { print $1, $2 }' >"$stage/t3os/authorized_keys" || true
 else
@@ -384,12 +402,14 @@ else
 fi
 
 # Keep one ISO, so flash.sh cannot write an old one. Each is 3 to 4 GB and has secrets.
-[[ -n ${OUT_ISO:-} ]] || rm -f "$cache"/t3os*.iso
-rm -f "$out"
+[[ -n ${OUT_ISO:-} ]] || rm -f "$cache"/t3os*.iso "$cache"/t3os*.iso.part
+rm -f "$out" "$out.part"
 umask 077
-xorriso -indev "$base" -outdev "$out" \
+# It gets its name when it is complete, so flash.sh never writes half an ISO.
+xorriso -indev "$base" -outdev "$out.part" \
   "${maps[@]}" \
-  -boot_image any replay
+  -boot_image any replay || { rm -f "$out.part"; fail "could not write the ISO. See the error above"; }
+mv "$out.part" "$out"
 
 # What leaves this computer. The rest, such as the Codex login, is in the plan of
 # setup/PLAYBOOK.md.

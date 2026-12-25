@@ -38,6 +38,9 @@ confirm() { # <model and size>
     fail "not confirmed. Ask the user, then run: flash.sh $disk '${words[*]}'"
   fi
 }
+fits() { # <bytes on the disk>
+  [[ -z $1 ]] || (($1 >= size)) || fail "$disk is too small for the installer. Use a drive of 8 GB or more. Nothing was written"
+}
 broken="write or check stopped. See the error above, and try another USB port or another drive"
 
 # Turns dd progress into a percentage here and in the status file. Other lines,
@@ -82,9 +85,10 @@ if [[ $(uname -s) == Darwin ]]; then
   grep -Eq 'Protocol: +USB' <<<"$info" || fail "$disk is not USB"
   before=$(identity)
   diskutil list "$disk"
+  size=$(stat -f %z "$iso")
+  fits "$(sed -nE 's/^ *Disk Size:.*\(([0-9]+) Bytes\).*/\1/p' <<<"$info")"
   confirm "$(sed -nE 's/^ *(Device \/ Media Name|Disk Size): *([^(]*).*/\2/p' <<<"$info" | tr '\n' ' ')"
   sudo -v
-  size=$(stat -f %z "$iso")
   diskutil unmountDisk "/dev/$disk"
   [[ $(identity) == "$before" ]] || fail "$disk changed before writing started; nothing was written"
   # One sudo for write and check: a slow stick outlasts sudo's 5-minute cache.
@@ -103,10 +107,11 @@ else
   read -r tran kind _ <<<"$before"
   [[ $tran == usb && $kind == disk ]] || fail "$dev is not a USB disk"
   lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS "$dev"
+  size=$(stat -c %s "$iso")
+  fits "$(lsblk -bdno SIZE "$dev")"
   confirm "$(lsblk -dno MODEL,SIZE "$dev")"
   # sudo-rs, the sudo of Ubuntu 26.04, wants a terminal for -v even without a password.
   sudo -n true 2>/dev/null || sudo -v
-  size=$(stat -c %s "$iso")
 
   # Inspect the entire tree before unmounting anything. Refuse swap,
   # multiple mounts, and holders such as active LVM or encrypted volumes.

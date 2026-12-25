@@ -22,7 +22,8 @@ layout.
 ## v0.0.4
 
 On an installed PC, an agent started from another agent's shell now gets its own private
-screen. New installs also start with a calm message instead of Linux boot output.
+screen. New installs also start with a calm message instead of Linux boot output, and
+mistakes in the settings stop the build instead of the install.
 
 ### On a box you already have
 
@@ -37,8 +38,20 @@ screen. New installs also start with a calm message instead of Linux boot output
 - Check: `grep T3OS_AGENT /etc/codex/managed_config.toml` prints `"codex"`, and
   `t3os doctor` prints no `screen.agent-shell` line
 
+**tailscale-off: Tailscale stays off after you disable it**
+- Why: after `systemctl disable --now tailscaled`, the network watchdog started it again
+  within a few minutes. `tailscale down` was not affected
+- Do: install `/usr/local/sbin/net-watchdog`
+- Restarts: nothing
+- Check: `grep is-enabled /usr/local/sbin/net-watchdog` prints a line
+
 ### New installs only
 
+- **Mistakes stop earlier:** `build.sh` refuses a Wi-Fi password of the wrong length and a
+  time zone that does not exist, and names how many SSH keys it skipped. `flash.sh` refuses
+  a USB drive that is too small. A failed build or download leaves nothing half done.
+- **Old time zone names:** a computer that uses one, such as `Asia/Calcutta` on a Mac, no
+  longer makes an installer that Ubuntu stops.
 - **Calm start screen:** the installer shows a short "Starting t3os" message until the
   t3os screen appears, sending normal Linux boot messages to Alt+F9 while keeping serious
   kernel errors on the main screen.

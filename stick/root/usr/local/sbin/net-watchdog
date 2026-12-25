@@ -1,7 +1,9 @@
 #!/bin/sh
 # Runs every 2 minutes from net-watchdog.timer. Counts failed checks in /run.
+# It leaves Tailscale alone when somebody turned it off with `systemctl disable`.
 # Try HTTPS when the network filters ping. Never reboot on a network outage.
 count_file=/run/net-watchdog.count
+restart_tailscale() { ! systemctl -q is-enabled tailscaled || systemctl restart tailscaled; }
 gw=$(ip route show default | awk '{print $3; exit}')
 if { [ -n "$gw" ] && ping -c1 -W3 "$gw" >/dev/null 2>&1; } ||
    ping -c1 -W3 1.1.1.1 >/dev/null 2>&1 ||
@@ -10,7 +12,7 @@ if { [ -n "$gw" ] && ping -c1 -W3 "$gw" >/dev/null 2>&1; } ||
   # NeedsLogin is a box built without a Tailscale key. NeedsMachineAuth waits for an
   # admin of the tailnet, and Stopped is `tailscale down`. A restart helps none of them.
   tailscale status --json 2>/dev/null | grep -Eq '"BackendState": "(Running|NeedsLogin|NeedsMachineAuth|Stopped)"' ||
-    systemctl restart tailscaled
+    restart_tailscale
   exit 0
 fi
 n=$(($(cat "$count_file" 2>/dev/null || echo 0) + 1))
@@ -19,5 +21,5 @@ logger -t net-watchdog "network check failed ($n)"
 # Repeat the repairs during a long outage.
 case $((n % 8)) in
   2 | 6) netplan apply ;;
-  4) netplan apply && systemctl restart tailscaled ;;
+  4) netplan apply && restart_tailscale ;;
 esac
