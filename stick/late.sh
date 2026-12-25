@@ -51,6 +51,10 @@ if [ -d "$src/debs" ]; then
   curtin in-target -- update-grub
 fi
 
+# Ubuntu's installer copies `console=` to the new system. There, a start that fails must
+# show its messages on the screen.
+sed -i 's/ *console=tty9//g' "$t/etc/default/grub" "$t"/etc/default/grub.d/*.cfg "$t/boot/grub/grub.cfg" || true
+
 # Ethernet here. Wi-Fi comes from t3os-wifi.service at every boot, for
 # whatever Wi-Fi card the box has then (netplan's networkd backend needs it by name).
 # dhcp-identifier: Ubuntu's initramfs asks for an address with the MAC address as its ID. With
