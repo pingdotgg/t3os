@@ -49,7 +49,7 @@ open("/etc/codex/managed_config.toml", "w").write(
     "# A snapshot can restore the initial DISPLAY after BASH_ENV runs.\n"
     "[features]\nshell_snapshot = false\n\n"
     "[shell_environment_policy.set]\n"
-    'BASH_ENV = "/usr/local/lib/t3os/agent-shell.sh"\n')
+    'BASH_ENV = "/usr/local/lib/t3os/agent-shell.sh"\nT3OS_AGENT = "codex"\n')
 PY
 # Only the window manager and panel need the shared display. Remove the
 # defaults from earlier T3OS installs. Leave custom displays alone.

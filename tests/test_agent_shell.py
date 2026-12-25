@@ -57,3 +57,19 @@ class AgentShellTests(unittest.TestCase):
                 self.assertEqual(display(**env), "unset")
                 mapping.unlink()
             self.assertEqual(display(BASH_ENV=str(hook)), ":99")
+
+            # One agent starts the other. Each one gets its own screen, or none before it has one.
+            (mapping.parent / "outer").write_text(":101\n")
+            sock.with_name("X102").touch()
+            for inner in (dict(T3OS_AGENT="codex", CODEX_THREAD_ID="inner", CLAUDE_CODE_SESSION_ID="outer"),
+                          dict(T3OS_AGENT="claude", CLAUDE_CODE_SESSION_ID="inner", CODEX_THREAD_ID="outer"),
+                          dict(T3OS_AGENT="claude", CLAUDE_CODE_SESSION_ID="inner")):  # Claude in Claude
+                env = dict(claude, BASH_ENV=str(hook), T3OS_SCREEN="outer :101", **inner) | inner
+                with self.subTest(inner=inner), socket.socket(socket.AF_UNIX) as own:
+                    self.assertEqual(display(**env | {"DISPLAY": ":101"}), "unset")
+                    self.assertEqual(display(**env | {"DISPLAY": ":380"}), ":380")  # such as xvfb-run
+                    sock.with_name("X102").unlink()
+                    own.bind(str(sock.with_name("X102")))
+                    (mapping.parent / "inner").write_text(":102\n")
+                    self.assertEqual(display(**env | {"DISPLAY": ":101"}), ":102")
+                    (mapping.parent / "inner").unlink()

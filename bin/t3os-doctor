@@ -505,7 +505,7 @@ def shell_login(box: Box) -> Result:
     name = Path(box.user.pw_shell).name
     if name == "bash":
         return OK, "bash"
-    why = {"zsh": "unquoted globs fail and `path`/`status` are reserved names",
+    why = {"zsh": "Codex does not find its screen, unquoted globs fail, and `path`/`status` are reserved names",
            "fish": "POSIX commands sent over SSH are syntax errors"}.get(name, "not bash")
     return WARN, f"login shell is {name}: {why}"
 
@@ -787,8 +787,8 @@ def screen_agent_shell(box: Box) -> Result:
     issues = []
     if not any(AGENT_SHELL in h.get("command", "") for group in start for h in group.get("hooks", [])):
         issues.append("Claude SessionStart hook missing")
-    if f'BASH_ENV = "{AGENT_SHELL}"' not in codex or "shell_snapshot = false" not in codex:
-        issues.append("Codex needs BASH_ENV and shell_snapshot off")
+    if any(line not in codex for line in (f'BASH_ENV = "{AGENT_SHELL}"', 'T3OS_AGENT = "codex"', "shell_snapshot = false")):
+        issues.append("the settings of Codex are old. Run: sudo t3os-desktop-setup")
     if ":99" in (box.plain.get("DISPLAY"), box.env.get("DISPLAY")):
         issues.append("shell inherits shared :99")
     if "DISPLAY=:99" in box.t3_env:

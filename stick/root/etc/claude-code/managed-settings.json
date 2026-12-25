@@ -1,6 +1,7 @@
 {
   "env": {
-    "BASH_ENV": "/usr/local/lib/t3os/agent-shell.sh"
+    "BASH_ENV": "/usr/local/lib/t3os/agent-shell.sh",
+    "T3OS_AGENT": "claude"
   },
   "hooks": {
     "SessionStart": [

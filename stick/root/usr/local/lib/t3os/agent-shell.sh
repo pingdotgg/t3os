@@ -2,7 +2,13 @@
 # Codex uses BASH_ENV. Bash skips it when stdin is a socket, and Claude passes
 # one for commands with a heredoc, so its SessionStart hook also sources this
 # file before each command. Use only builtins, even on repeats.
-_t3os_key=${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}}
+# An agent that another agent started has the IDs of both. The settings of each agent set
+# T3OS_AGENT, so that is the inner one.
+case ${T3OS_AGENT:-} in
+  claude) _t3os_key=${CLAUDE_CODE_SESSION_ID:-} ;;
+  codex) _t3os_key=${CODEX_THREAD_ID:-} ;;
+  *) _t3os_key=${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}} ;;
+esac
 if [[ $_t3os_key =~ ^[a-zA-Z0-9-]{1,64}$ ]]; then
   # Older T3 servers can still pass the shared viewer's DISPLAY to agents.
   # Keep explicit displays such as SSH forwarding and xvfb-run.
@@ -10,11 +16,14 @@ if [[ $_t3os_key =~ ^[a-zA-Z0-9-]{1,64}$ ]]; then
     export DISPLAY="$T3OS_DISPLAY"
   elif [[ ${DISPLAY:-} == :99 ]]; then
     unset DISPLAY
+  elif [[ -n ${T3OS_SCREEN:-} && ${DISPLAY:-} == "${T3OS_SCREEN#* }" &&
+    ${T3OS_SCREEN% *} != "$_t3os_key" ]]; then
+    unset DISPLAY # the screen of the agent that started this one
   fi
   if [[ -z ${DISPLAY:-} && -r /tmp/t3os-spaces/by-key/$_t3os_key ]] &&
     read -r _t3os_display <"/tmp/t3os-spaces/by-key/$_t3os_key" &&
     [[ $_t3os_display =~ ^:1[0-9][0-9]$ && -S /tmp/.X11-unix/X${_t3os_display#:} ]]; then
-    export DISPLAY="$_t3os_display"
+    export DISPLAY="$_t3os_display" T3OS_SCREEN="$_t3os_key $_t3os_display"
   fi
 fi
 unset _t3os_key _t3os_display
