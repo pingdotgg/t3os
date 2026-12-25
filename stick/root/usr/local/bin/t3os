@@ -247,7 +247,7 @@ def info(_: argparse.Namespace) -> None:
     if start:
         print(f"UNFINISHED UPDATE to {label(start.get('target') or {})}, started {start.get('time')} by "
               f"{start.get('by')}. Ask your user if an agent still works on it. Then: t3os update")
-    pending = entries[-1].get("pending") if entries else None
+    pending = next((e.get("pending") for e in reversed(entries) if e.get("kind") == "updated"), None)
     if pending:
         print("Waits since the last update: " + "; ".join(map(str, pending)))
     if broken:

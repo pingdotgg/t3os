@@ -329,6 +329,19 @@ class UpdateTests(CommandTests):
         self.assertEqual(t3os.history()[1], 1, "the broken line stays, and nothing else broke")
         self.assertEqual(self.run_command("update", "start")[0], 1, "nothing newer")
 
+    def test_info_keeps_pending_items_after_later_history_entries(self):
+        self.publish(NEW)
+        self.assertEqual(self.run_command("update", "start")[0], 0)
+        self.assertEqual(self.run_command("update", "done", stdin='{"applied": ["a"], "pending": ["restart the PC"]}')[0], 0)
+        self.publish(NEXT)
+        for args in (("update", "declined", "0.0.10"), ("update", "start"), ("update", "stopped", "waiting")):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_command(*args)[0], 0)
+                self.assertIn("Waits since the last update: restart the PC", self.run_command("info")[1])
+        self.assertEqual(self.run_command("update", "start")[0], 0)
+        self.assertEqual(self.run_command("update", "done", stdin='{"applied": ["b"], "pending": []}')[0], 0)
+        self.assertNotIn("Waits since the last update:", self.run_command("info")[1])
+
     def test_the_stage_comes_from_the_new_release(self):
         for before, after in ((None, "alpha"), ("alpha", "beta"), ("beta", "")):
             self.history.write_text(json.dumps({**INSTALL, "version": None, "stage": before, "commit": None}) + "\n")
