@@ -19,6 +19,7 @@ Python standard library only. The tests also run on Python 3.9 (macOS).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -155,7 +156,8 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
             # If the download failed, keep older guides but never a withdrawn one.
             release = tarball(old).release
             if current.release == newest or (release and number(release.version) >= number(newest.version)):
-                old.unlink(missing_ok=True)
+                with contextlib.suppress(OSError):  # gone, or a cache that cannot be written
+                    old.unlink()
         if current.release == newest:
             return current, ""
     saved = [copy for copy in map(tarball, CACHE.glob("t3os-*.tar.gz")) if copy.release]
