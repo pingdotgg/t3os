@@ -102,8 +102,7 @@ Checked on 2026-12-24.
 
 **Tested:** the full install test passes in virtual machines (smallest: 8 GB of RAM and
 a 64 GB disk). 0.0.4 has no real PC install yet. 0.0.2 was installed on one real PC by
-an early tester, with no bugs reported, and several more installs have finished since
-then. 0.0.1 was installed over Wi-Fi on a Minisforum mini PC (AMD Ryzen 7 255); its first
+an early tester, and several more installs have finished since then. 0.0.1 was installed over Wi-Fi on a Minisforum mini PC (AMD Ryzen 7 255); its first
 start took 10 minutes with no failed steps. Three more mini PCs (AMD Ryzen, Intel Core
 Ultra) and two servers run versions from before 0.0.1.
 
