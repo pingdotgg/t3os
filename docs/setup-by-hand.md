@@ -224,19 +224,29 @@ Make a virtual machine on a computer with an Intel or AMD processor:
 - 8 GB of memory, 4 CPU cores and an empty disk of 64 GB or more
 - the ISO as its CD drive
 - BIOS or UEFI firmware. Both work.
-- a bridged network, if you can. Then it gets its own address on your network, and
-  `T3OS_HOME="$PWD/stick/.cache/t3os" stick/find.sh` finds it.
+- a bridged network, if you can. Then it gets its own address on your network.
 
 Start it. The install begins by itself, because the disk is empty. After a few minutes
 the machine restarts. Remove the ISO from its CD drive then. If it starts from the ISO
 again, the screen says that the disk is not empty: remove the ISO and restart.
 
-On a bridged network, run `export T3OS_HOME="$PWD/stick/.cache/t3os"` on the
-host (or use the directory you chose for the build). In [step 5](#5-connect),
-use `stick/wait.sh <user> <build-id>` without the final `t3os`. The VM gets
-a name such as `t3os-5678`. If it has already finished first boot, use
-`stick/find.sh`. Use the VM's hostname and the absolute path to
-`$T3OS_HOME/known_hosts` in your SSH config.
+On a bridged network, use the VM key directory only for the command you run
+in [step 5](#5-connect). Omit the hostname because the VM gets a name such as
+`t3os-5678`.
+
+```sh
+T3OS_HOME="$PWD/stick/.cache/t3os" stick/wait.sh <user> <build-id>
+```
+
+If first boot has already finished, run this instead.
+
+```sh
+T3OS_HOME="$PWD/stick/.cache/t3os" stick/find.sh
+```
+
+Use the VM's hostname and the absolute path to `stick/.cache/t3os/known_hosts`
+in your SSH config. If you chose a different key directory at build time,
+use that directory in the commands and the SSH config.
 
 When you delete the machine, delete the ISO too. It holds your keys.
 
