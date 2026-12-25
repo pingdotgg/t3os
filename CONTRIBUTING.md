@@ -1,6 +1,6 @@
 # Contributing
 
-t3os is small on purpose, and I want it to stay that way.
+t3os is small on purpose.
 
 We are much more bottlenecked by review capacity than we are creativity, tokens or code. It
 takes more effort to review a PR than it does to create one in the vast majority of cases.
