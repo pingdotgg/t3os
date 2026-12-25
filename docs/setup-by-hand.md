@@ -244,9 +244,11 @@ If first boot has already finished, run this instead.
 T3OS_HOME="$PWD/stick/.cache/t3os" stick/find.sh
 ```
 
-Use the VM's hostname and the absolute path to `stick/.cache/t3os/known_hosts`
-in your SSH config. If you chose a different key directory at build time,
-use that directory in the commands and the SSH config.
+In the SSH config from step 5, keep `Host t3os` so the later commands work.
+Set `HostName` to the address after `ready:` from `wait.sh` or the first
+column of the VM's row from `find.sh`. Set `UserKnownHostsFile` to the absolute
+path to `stick/.cache/t3os/known_hosts`. If you chose a different key directory
+at build time, use that directory in the commands and the SSH config.
 
 When you delete the machine, delete the ISO too. It holds your keys.
 
