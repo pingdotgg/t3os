@@ -1,0 +1,25 @@
+# CodeRabbit is on for all repos of pingdotgg, and comments on every PR. Here it should only say
+# what is wrong. A person with a small fix should not get a report to read.
+inheritance: true
+reviews:
+  high_level_summary: false
+  review_status: false
+  review_info: false
+  changed_files_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  assess_linked_issues: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  finishing_touches:
+    unit_tests: { enabled: false }
+    autofix: { enabled: false }
+    fix_ci: { enabled: false }
+    resolve_merge_conflict: { enabled: false }
+  pre_merge_checks:
+    title: { mode: "off" }
+    description: { mode: "off" }
+    issue_assessment: { mode: "off" }
