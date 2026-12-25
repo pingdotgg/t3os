@@ -31,6 +31,7 @@ release (NEW), and the commands that put both in a Git checkout.
 | Same as NEW | Nothing. It is done |
 | Different from both | Somebody changed it. Keep their change and add the new one. If both changed the same setting, their value stays. Ask only if the new version does not work with it |
 | Missing, but in OLD | Somebody removed it. Leave it out, and say so |
+| Missing, and not in OLD | It is new. Install it |
 | Gone in NEW | Delete it if it is the same as OLD. Otherwise ask |
 
 A service or timer that somebody turned off is also a local change. Leave it off. Do not
