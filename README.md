@@ -1,7 +1,7 @@
 <img src="docs/header.svg" alt="t3os" width="100%">
 
 > [!WARNING]
-> **t3os is an alpha.** It is early, and things will break. Read [what works and what does not](#status-and-limits).
+> This is an early alpha release. Use with caution. I'm sorry in advance for all the issues 🙃
 
 ## t3os is not for you.
 
