@@ -51,12 +51,15 @@ class DesktopMcpTests(unittest.TestCase):
     def test_key_reports_a_name_xdotool_ignored_even_when_it_exits_zero(self):
         server = load_server()
         server.SHARED_DISPLAY = ":101"
+        server.notices.append("Your old screen is gone.")
         warning = b"(symbol) No such key name 'cmd'. Ignoring it.\n"
         with mock.patch.object(subprocess, "run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, b"", warning * 2)
             with self.assertRaises(RuntimeError) as error:
                 server.key("cmd+a")
             self.assertEqual(str(error.exception).count("No such key name 'cmd'"), 1)
+            self.assertIn("Other keys may have been pressed.", str(error.exception))
+            self.assertIn("Your old screen is gone.", str(error.exception))
             run.return_value = subprocess.CompletedProcess([], 0, b"", b"")
             self.assertEqual(server.key("ctrl+a"), "ok")
 

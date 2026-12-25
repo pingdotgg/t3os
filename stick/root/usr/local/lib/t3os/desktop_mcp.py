@@ -170,7 +170,7 @@ def run(*args: str, timeout: float = 30) -> bytes:
     # xdotool warns on both press and release but exits 0 and sends the other keys.
     if args[:2] == ("xdotool", "key") and b"No such key name" in out.stderr:
         warnings = dict.fromkeys(out.stderr.decode(errors="replace").splitlines())
-        raise RuntimeError("\n".join(warnings) + "\nOther keys may have been pressed.")
+        raise RuntimeError(told("\n".join(warnings) + "\nOther keys may have been pressed."))
     return out.stdout
 
 
