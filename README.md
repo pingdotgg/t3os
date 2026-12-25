@@ -1,5 +1,8 @@
 <img src="docs/header.svg" alt="t3os" width="100%">
 
+> [!WARNING]
+> **t3os is an alpha.** It is early, and things will break. Read [what works and what does not](#status-and-limits).
+
 ## t3os is not for you.
 
 It's not for me either. t3os was built for your agents.
