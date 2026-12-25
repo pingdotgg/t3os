@@ -243,6 +243,8 @@ class Spaces:
 
     def start(self, n: int, key: str) -> None:
         """Starts the X server and the desktop of screen n, and shares it."""
+        # google-chrome recognizes our displays by this folder. destroy removes it.
+        os.makedirs(f"{HOME}/.cache/t3os/spaces/{n}", mode=0o700, exist_ok=True)
         gpu = sorted(glob.glob("/dev/dri/renderD*"))[:1]
         in_space(n, "Xvnc", display(n), "-geometry", "1440x900", "-depth", "24", "-localhost",
                  "-rfbport", str(port(n)), "-SecurityTypes", "VncAuth",
