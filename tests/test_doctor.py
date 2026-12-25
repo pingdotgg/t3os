@@ -33,6 +33,20 @@ class OrphanTests(unittest.TestCase):
         self.assertEqual(orphans("11", "12", "13"), (doctor.WARN, "2 orphan dev servers, oldest 2 days"))
 
 
+class ShellTests(unittest.TestCase):
+    def test_node_on_the_path_can_fail_to_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            box = object.__new__(doctor.Box)
+            box.home, box.path, box.env = Path(tmp), tmp, {"PATH": tmp}
+            node = box.home / "node"
+            node.write_text("#!/bin/sh\necho 'no runtime selected'\nexit 1\n")
+            node.chmod(0o755)
+            self.assertEqual(doctor.shell_node(box), (doctor.FAIL, "node --version failed"))
+
+            node.write_text("#!/bin/sh\necho v22.0.0\n")
+            self.assertEqual(doctor.shell_node(box), (doctor.OK, "v22.0.0"))
+
+
 class ParserTests(unittest.TestCase):
     def test_parse_etime(self):
         self.assertEqual(doctor.parse_etime("05:09"), 309)

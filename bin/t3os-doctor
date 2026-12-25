@@ -532,7 +532,10 @@ def shell_node(box: Box) -> Result:
     node = box.which("node")
     if not node:
         return FAIL, "no node"
-    version = run([node, "--version"], env=box.env)[1].strip()
+    rc, out, _ = run([node, "--version"], env=box.env)
+    if rc != 0:
+        return FAIL, "node --version failed"
+    version = out.strip()
     h = box.home
     sources = [name for name, paths in (
         ("nvm", [h / ".nvm/versions/node"]),
