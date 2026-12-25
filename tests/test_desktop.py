@@ -4,13 +4,16 @@ Run: python3 -m unittest discover tests"""
 import importlib.machinery
 import importlib.util
 import io
+import os
 import re
+import signal
 import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stderr, redirect_stdout
@@ -159,6 +162,236 @@ class SpaceDaemonTests(unittest.TestCase):
         self.mocks["sweep"].assert_called_once_with(3, "session")
         self.assertEqual(list(self.by_key.iterdir()), [])
         self.assertFalse(chrome.exists())
+
+
+@unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
+class SweepTests(unittest.TestCase):
+    def test_sweep_stops_apps_and_not_nested_agents(self):
+        space = load_space()
+        def state(pid: int) -> str:
+            path = Path(f"/proc/{pid}/stat")
+            try:
+                return path.read_text(errors="replace").rsplit(")", 1)[1].split()[0]
+            except OSError:
+                return "X"
+
+        def wait_pid(path: Path) -> int:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not (path.exists() and path.read_text().strip()):
+                time.sleep(0.01)
+            return int(path.read_text().strip())
+
+        agent = (
+            "import os, subprocess, sys, time; "
+            "open('/proc/self/comm', 'w').write(sys.argv[1]); "
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            "print(child.pid, flush=True); time.sleep(60)"
+        )
+        # Wrapper script that launches both a directly piped app and a reparented (orphaned)
+        # piped app, plus a nested agent with stdin+stdout piped. Neither app may be spared.
+        runner = (
+            "import subprocess, sys, time; "
+            "srv = subprocess.Popen([sys.executable, '-c', 'import time; print(1, flush=True); time.sleep(60)'], "
+            "stdout=subprocess.PIPE); srv.stdout.readline(); "
+            "open(sys.argv[1], 'w').write(str(srv.pid)); "
+            "orp = subprocess.Popen(f'\"{sys.executable}\" -c \"import os, time; open(\\\\\"{sys.argv[2]}\\\\\", \\\\\"w\\\\\").write(str(os.getpid())); time.sleep(60)\" &', "
+            "shell=True, stdout=subprocess.PIPE); orp.wait(); "
+            "ag = subprocess.Popen([sys.executable, '-c', sys.argv[3], 'codex'], "
+            "stdin=subprocess.PIPE, stdout=subprocess.PIPE); "
+            "print(ag.stdout.readline().decode().strip(), flush=True); time.sleep(60)"
+        )
+        utf8_app = (
+            "import time; open('/proc/self/comm', 'wb').write(b'aaaaaaaaaaaaaa\\xe2\\x80\\xa6'); "
+            "print('ready', flush=True); time.sleep(60)"
+        )
+        env = {"DISPLAY": ":139", "PATH": "/usr/bin:/bin"}
+        procs, alive_pids, dead_pids = [], [], []
+        r_err, w_err = os.pipe()
+        try:
+            # Bare nested claude + its child, timeout-wrapped codex + its child, shared-stderr app, and
+            # a wrapper script with a piped app + nested codex.
+            claude = subprocess.Popen([sys.executable, "-c", agent, "claude"], stdout=subprocess.PIPE,
+                                      stderr=w_err, env=env, start_new_session=True)
+            procs.append(claude)
+            alive_pids.extend([claude.pid, int(claude.stdout.readline())])
+
+            wrapped = subprocess.Popen(["timeout", "60", sys.executable, "-c", agent, "codex"],
+                                       stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True)
+            procs.append(wrapped)
+            alive_pids.extend([wrapped.pid, int(wrapped.stdout.readline())])
+
+            with tempfile.TemporaryDirectory() as tmp:
+                # Downstream (`codex | tee`) + sibling writer (`bg & codex | tee`): tee survives, bg stops.
+                piped = subprocess.Popen(
+                    ["sh", "-c",
+                     f'{{ "{sys.executable}" -c "import os, time; open(\'{tmp}/bg.pid\', \'w\').write(str(os.getpid())); time.sleep(60)" & '
+                     f'"{sys.executable}" -c "$1" codex; :; }} | '
+                     f'sh -c \'echo $$ >"{tmp}/tee.pid"; exec tee "{tmp}/log"\'', "sh", agent],
+                    stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True,
+                )
+                procs.append(piped)
+                alive_pids.extend([piped.pid, int(piped.stdout.readline()), wait_pid(Path(tmp, "tee.pid"))])
+                dead_pids.append(wait_pid(Path(tmp, "bg.pid")))
+
+                # Upstream (`feeder | codex`): feeder survives.
+                upstream = subprocess.Popen(
+                    ["sh", "-c",
+                     f'sh -c \'echo $$ >"{tmp}/up.pid"; exec sleep 60\' | "{sys.executable}" -c "$1" codex',
+                     "sh", agent],
+                    stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True,
+                )
+                procs.append(upstream)
+                alive_pids.extend([upstream.pid, int(upstream.stdout.readline()), wait_pid(Path(tmp, "up.pid"))])
+
+                # Wrapper script holding pipes to a direct app and a reparented orphan app while running
+                # codex (stdin+stdout piped), redirected via bash process substitution `> >(tee)`:
+                # both apps stop while wrapper, codex, codex's child, and `tee` survive.
+                script = subprocess.Popen(
+                    ["bash", "-c",
+                     f'"{sys.executable}" -c "$1" "{tmp}/srv.pid" "{tmp}/orp.pid" "$2" '
+                     f'> >(echo $BASHPID >"{tmp}/rtee.pid"; exec tee "{tmp}/rlog")', "bash", runner, agent],
+                    stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True,
+                )
+                procs.append(script)
+                alive_pids.extend([script.pid, wait_pid(Path(tmp, "rtee.pid"))])
+                # Wait until codex prints its child PID through the process substitution tee log.
+                alive_pids.append(wait_pid(Path(tmp, "rlog")))
+                dead_pids.extend([wait_pid(Path(tmp, "srv.pid")), wait_pid(Path(tmp, "orp.pid"))])
+
+                # Executable shebang script redirecting codex's output (moving its pipe to fd 10-19 while
+                # comm is the script name, not sh/dash) piped to tee: tee must still survive.
+                run_sh = Path(tmp, "run.sh")
+                run_sh.write_text(f'#!/bin/sh\n"{sys.executable}" -c "$1" codex >"{tmp}/c.out" 2>&1\necho done\n')
+                run_sh.chmod(0o755)
+                redir = subprocess.Popen(
+                    ["sh", "-c",
+                     f'"{run_sh}" "$1" 2>&1 | sh -c \'echo $$ >"{tmp}/dtee.pid"; exec tee "{tmp}/dlog"\'', "sh", agent],
+                    stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True,
+                )
+                procs.append(redir)
+                alive_pids.extend([redir.pid, wait_pid(Path(tmp, "dtee.pid")), wait_pid(Path(tmp, "c.out"))])
+
+                # Bash wrapper running a coprocess (fds 60+) alongside codex: coprocess must stop.
+                coproc = subprocess.Popen(
+                    ["bash", "-c",
+                     f'coproc "{sys.executable}" -c "import os, time; open(\'{tmp}/cop.pid\', \'w\').write(str(os.getpid())); time.sleep(60)"; '
+                     f'"{sys.executable}" -c "$1" codex; echo done', "bash", agent],
+                    stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True,
+                )
+                procs.append(coproc)
+                alive_pids.extend([coproc.pid, int(coproc.stdout.readline())])
+                dead_pids.append(wait_pid(Path(tmp, "cop.pid")))
+
+                # Both an unrelated process and a swept app with truncated multibyte comm (15-byte limit).
+                utf8_other = subprocess.Popen(
+                    [sys.executable, "-c", utf8_app],
+                    stdout=subprocess.PIPE, env={"PATH": "/usr/bin:/bin"}, start_new_session=True,
+                )
+                procs.append(utf8_other)
+                utf8_other.stdout.readline()
+                alive_pids.append(utf8_other.pid)
+
+                app = subprocess.Popen([sys.executable, "-c", utf8_app], stdout=subprocess.PIPE,
+                                       stderr=w_err, env=env, start_new_session=True)
+                procs.append(app)
+                app.stdout.readline()
+
+                with redirect_stderr(io.StringIO()):
+                    space.sweep(39)
+
+                self.assertIsNotNone(app.wait(5))
+                for pid in dead_pids:
+                    self.assertIn(state(pid), ("Z", "X"), f"pid {pid} should be stopped")
+                for pid in alive_pids:
+                    self.assertNotIn(state(pid), ("Z", "X"), f"pid {pid} should still be alive")
+        finally:
+            os.close(r_err)
+            os.close(w_err)
+            for proc in procs:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                proc.wait()
+                if proc.stdout:
+                    proc.stdout.close()
+
+    def test_keyed_sweep_spares_outer_agent_and_nested_agent_pipelines(self):
+        space = load_space()
+        def state(pid: int) -> str:
+            path = Path(f"/proc/{pid}/stat")
+            try:
+                return path.read_text(errors="replace").rsplit(")", 1)[1].split()[0]
+            except OSError:
+                return "X"
+
+        def wait_pid(path: Path) -> int:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not (path.exists() and path.read_text().strip()):
+                time.sleep(0.01)
+            return int(path.read_text().strip())
+
+        key = "sweep-key-test"
+        with tempfile.TemporaryDirectory() as tmp:
+            # Tiny helper programs so the shell lines below stay readable.
+            Path(tmp, "hold.py").write_text(
+                "import os, sys, time\n"
+                "if len(sys.argv) > 2:\n"
+                "    open('/proc/self/comm', 'w').write(sys.argv[2])\n"
+                "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+                "print(1, flush=True)\n"
+                "time.sleep(60)\n"
+            )
+            Path(tmp, "outer.py").write_text(
+                "import os, subprocess, sys, time\n"
+                "open('/proc/self/comm', 'w').write('claude')\n"
+                "tmp, py = sys.argv[1], sys.executable\n"
+                "hold = f'{tmp}/hold.py'\n"
+                # 1) Keyed loop shell (no DISPLAY, stays alive after app dies) running an app with DISPLAY=:139 -> both stop.
+                "p1 = subprocess.Popen(['sh', '-c', f'echo $$ >\"{tmp}/loop.pid\"; DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/app.pid\"; sleep 60'], "
+                "stdin=subprocess.PIPE)\n"
+                # 2) Keyed wrapper (no DISPLAY) running a background DISPLAY=:139 app (stopped, must not pull wrap down)
+                #    plus `codex` (DISPLAY=:139) piped into a keyed `read` subshell (no DISPLAY, stays alive) whose
+                #    child has DISPLAY=:139 and stdin redirected (child stops, subshell survives).
+                "p2 = subprocess.Popen(['sh', '-c', "
+                "f'echo $$ >\"{tmp}/wrap.pid\"; "
+                "DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/wapp.pid\" >/dev/null & "
+                "DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/codex.pid\" codex | "
+                "sh -c \\'echo $$ >\"{tmp}/sub.pid\"; read -r _; DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/subchild.pid\" </dev/null; sleep 60\\' ; sleep 60'], "
+                "stdout=subprocess.PIPE)\n"
+                "print(os.getpid(), flush=True)\n"
+                "time.sleep(60)\n"
+            )
+            outer = subprocess.Popen(
+                [sys.executable, f"{tmp}/outer.py", tmp],
+                stdout=subprocess.PIPE,
+                env={"PATH": "/usr/bin:/bin", "CLAUDE_CODE_SESSION_ID": key},
+                start_new_session=True,
+            )
+            try:
+                outer_pid = int(outer.stdout.readline())
+                loop_pid = wait_pid(Path(tmp, "loop.pid"))
+                app_pid = wait_pid(Path(tmp, "app.pid"))
+                wrap_pid = wait_pid(Path(tmp, "wrap.pid"))
+                wapp_pid = wait_pid(Path(tmp, "wapp.pid"))
+                codex_pid = wait_pid(Path(tmp, "codex.pid"))
+                sub_pid = wait_pid(Path(tmp, "sub.pid"))
+                subchild_pid = wait_pid(Path(tmp, "subchild.pid"))
+
+                with redirect_stderr(io.StringIO()):
+                    space.sweep(39, key)
+
+                for pid in (loop_pid, app_pid, wapp_pid, subchild_pid):
+                    self.assertIn(state(pid), ("Z", "X"), f"pid {pid} should be stopped")
+                for pid in (outer_pid, wrap_pid, codex_pid, sub_pid):
+                    self.assertNotIn(state(pid), ("Z", "X"), f"pid {pid} should still be alive")
+            finally:
+                try:
+                    os.killpg(outer.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                outer.wait()
+                outer.stdout.close()
 
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")

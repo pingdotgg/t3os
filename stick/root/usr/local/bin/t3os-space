@@ -42,6 +42,7 @@ DIR = "/tmp/t3os-spaces"
 SOCK = f"{DIR}/ctl.sock"
 BY_KEY = f"{DIR}/by-key"
 AGENTS = {"claude", "codex"}  # never stopped by a sweep
+SHELLS = {"sh", "dash", "bash"}  # shells save redirected stdio on fds 10-19
 MAIN_PORT = 5999  # the main screen, :99
 HOME = os.path.expanduser("~")
 MAX = 40
@@ -132,11 +133,46 @@ def keep_awake(vnc_port: int, forever: bool = False) -> None:
         time.sleep(5 if forever else 0.5)
 
 
-def stat(pid: int) -> tuple[int, str]:
-    """pid's parent and start time."""
-    with open(f"/proc/{pid}/stat") as f:
-        fields = f.read().rsplit(")", 1)[1].split()
-    return int(fields[1]), fields[19]
+def proc_info(pid: int) -> tuple[int, str, str]:
+    """pid's parent, start time, and comm name."""
+    with open(f"/proc/{pid}/stat", errors="replace") as f:
+        head, tail = f.read().rsplit(")", 1)
+    fields = tail.split()
+    return int(fields[1]), fields[19], head.split("(", 1)[1]
+
+
+def is_shell(pid: int) -> bool:
+    try:
+        return os.path.basename(os.readlink(f"/proc/{pid}/exe")) in SHELLS
+    except OSError:
+        return False
+
+
+def pipes_of(pid: int, wrapper: bool = False) -> tuple[set[str], set[str]]:
+    """(read_pipes, write_pipes) open in pid as `pipe:[inode]` targets."""
+    reads, writes = set(), set()
+    shell = wrapper and is_shell(pid)
+    try:
+        for fd in os.listdir(f"/proc/{pid}/fd"):
+            if wrapper and fd.isdigit():
+                num = int(fd)
+                if num > 2 and not (shell and 10 <= num < 20):
+                    continue
+            path = f"/proc/{pid}/fd/{fd}"
+            try:
+                target = os.readlink(path)
+                if not target.startswith("pipe:["):
+                    continue
+                mode = os.lstat(path).st_mode
+                if mode & 0o400:
+                    reads.add(target)
+                if mode & 0o200:
+                    writes.add(target)
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return reads, writes
 
 
 def on_display(n: int, key: str = "") -> dict[int, str]:
@@ -147,34 +183,85 @@ def on_display(n: int, key: str = "") -> dict[int, str]:
     With the session's key, it also returns their parents that the same
     session started, up to its agent: a shell loop that keeps restarting an
     app has the key but not the DISPLAY, because agent-shell.sh exports it
-    after the loop's shell starts."""
+    after the loop's shell starts. Nested agents and their wrappers, children,
+    and pipeline siblings are spared."""
     want = {f"DISPLAY={display(n)}".encode(), f"DISPLAY={display(n)}.0".encode()}
     mark = {f"CLAUDE_CODE_SESSION_ID={key}".encode(), f"CODEX_THREAD_ID={key}".encode()} if key else set()
     envs: dict[int, set[bytes]] = {}
+    meta: dict[int, tuple[int, str, str]] = {}
     for pid in map(int, filter(str.isdigit, os.listdir("/proc"))):
         try:
             if pid != os.getpid() and os.stat(f"/proc/{pid}").st_uid == os.getuid():
                 with open(f"/proc/{pid}/environ", "rb") as f:
                     envs[pid] = set(f.read().split(b"\0"))
+                meta[pid] = proc_info(pid)
         except OSError:  # gone, or not readable
             continue
+
+    # A nested agent (unlike the outer agent, which started headless) has
+    # DISPLAY=:10N itself or on a wrapper ancestor up to the outer agent.
+    protected: set[int] = set()
+    for pid, (parent, _, comm) in meta.items():
+        if comm not in AGENTS:
+            continue
+        chain = [pid]
+        cur = parent
+        while cur in meta and meta[cur][2] not in AGENTS and cur not in chain:
+            if want.isdisjoint(envs.get(cur, ())) and (not mark or mark.isdisjoint(envs.get(cur, ()))):
+                break
+            chain.append(cur)
+            cur = meta[cur][0]
+        if any(not want.isdisjoint(envs.get(p, ())) for p in chain):
+            protected.update(chain)
+    if protected:
+        # Spare descendants of nested agents (shell commands, MCP servers).
+        nested = {p for p in protected if meta[p][2] in AGENTS}
+        seeds = set(nested)
+        for pid in meta:
+            cur, seen = meta[pid][0], {pid}
+            while cur in meta and cur not in seen:
+                if cur in nested:
+                    protected.add(pid)
+                    seeds.add(pid)
+                    break
+                seen.add(cur)
+                cur = meta[cur][0]
+        # Spare pipeline and process-substitution peers (e.g. `codex | tee`,
+        # `relay > >(tee)`, `cat | codex`), walking downstream and upstream
+        # separately. For wrappers, inspect only fds 0-2 (plus 10-19 for shells,
+        # which save redirected stdio there) so pipes on other fds (such as
+        # Popen pipes or bash coproc fds 60+) to a wrapper's own apps never spare them.
+        wrappers = protected - seeds
+        pipes = {
+            p: pipes_of(p, wrapper=p in wrappers) for p in meta
+            if p in protected or (meta[p][2] not in AGENTS and not (want | mark).isdisjoint(envs.get(p, ())))
+        }
+        initial = set(protected)
+        for src, dst in ((1, 0), (0, 1)):
+            frontier, visited = set(initial), set(initial)
+            while frontier:
+                ends = set().union(*(pipes.get(p, (set(), set()))[src] for p in frontier))
+                added = {p for p, rw in pipes.items() if p not in visited and not ends.isdisjoint(rw[dst])}
+                visited.update(added)
+                protected.update(added)
+                frontier = added
+
     found = {}
     for pid, env in envs.items():
-        if want.isdisjoint(env):
+        if pid in protected or want.isdisjoint(env):
             continue
         try:
             # The space's own X server, window manager, and `launch` apps stop with its slice.
             with open(f"/proc/{pid}/cgroup") as f:
                 if f"/t3os-space-{n}.slice/" in f.read():
                     continue
-            parent, found[pid] = stat(pid)
-            while mark and not mark.isdisjoint(envs.get(parent, ())):
-                with open(f"/proc/{parent}/comm") as f:
-                    if f.read().strip() in AGENTS:
-                        break
-                grand, found[parent] = stat(parent)
+            parent, found[pid], _ = meta[pid]
+            while mark and parent not in protected and not mark.isdisjoint(envs.get(parent, ())):
+                if parent not in meta or meta[parent][2] in AGENTS:
+                    break
+                grand, found[parent], _ = meta[parent]
                 parent = grand
-        except OSError:
+        except (KeyError, OSError):
             continue
     return found
 
@@ -187,7 +274,7 @@ def signal_if_same(pid: int, started: str, sig: int) -> None:
     except OSError:
         return
     try:
-        with open(f"/proc/{pid}/stat") as f:
+        with open(f"/proc/{pid}/stat", errors="replace") as f:
             if f.read().rsplit(")", 1)[1].split()[19] == started:
                 signal.pidfd_send_signal(fd, sig)
     except OSError:
