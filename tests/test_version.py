@@ -124,6 +124,17 @@ class StampTests(unittest.TestCase):
             file.write("# edited\n")
         self.assertTrue(self.build(tree)[0]["modified"])
 
+    def test_finder_metadata_does_not_mark_a_release_or_clone_modified(self):
+        tree = self.unpack()
+        for rel in ("stick/.DS_Store", "stick/root/.DS_Store", "docs/.DS_Store"):
+            (tree / rel).touch()
+        self.assertFalse(self.build(tree)[0]["modified"])
+        self.assertTrue((tree / "stick/.cache/stage/t3os/root/usr/local/share/t3os/guide/VERSION").is_file())
+        self.assertEqual(list((tree / "stick/.cache/stage/t3os/root").rglob(".DS_Store")), [])
+        (self.clone / "stick/root/.DS_Store").touch()
+        self.assertFalse(self.build(self.clone)[0]["modified"])
+        self.assertEqual(list((self.clone / "stick/.cache/stage/t3os/root").rglob(".DS_Store")), [])
+
     def test_a_release_names_the_hash_of_its_layer(self):
         tree = self.unpack()
         text = (tree / "stick/layer.sha256").read_text()

@@ -59,7 +59,7 @@ version=$(field_of version) release_stage=$(field_of stage) commit=$(field_of co
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $release_stage =~ ^[a-z]*$ ]] || fail "no version in $root/VERSION"
 if [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
   # All files of a tarball have the same date, so an edited file is newer.
-  changes=$(find "$here" "$root"/{bin,docs,README.md,UPDATING.md} -name .cache -prune -o -type f -newer "$root/VERSION" -print)
+  changes=$(find "$here" "$root"/{bin,docs,README.md,UPDATING.md} -name .cache -prune -o -type f ! -name .DS_Store -newer "$root/VERSION" -print)
 elif prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z $prefix ]]; then
   commit=$(git -C "$root" rev-parse HEAD)
   changes=$(git -C "$root" status --porcelain -- stick bin docs README.md UPDATING.md VERSION)
@@ -239,6 +239,7 @@ chmod 700 "$cache"
 rm -rf "$stage"
 mkdir -p "$stage/t3os/root/usr/local/share/t3os"
 cp -R "$here/root/." "$stage/t3os/root/"
+find "$stage/t3os/root" -name .DS_Store -exec rm -f {} +
 cp "$here/early.sh" "$here/late.sh" "$here/screen.sh" "$stage/t3os/"
 # First boot runs this for the dev tools.
 cp "$here/install-linux-user.sh" "$stage/t3os/root/usr/local/share/t3os/"
