@@ -299,8 +299,10 @@ def move(x: int, y: int) -> str:
 @tool
 def drag(x1: int, y1: int, x2: int, y2: int) -> str:
     """Drag with the left button from (x1, y1) to (x2, y2)."""
-    run("xdotool", "mousemove", str(x1), str(y1), "mousedown", "1",
-        "mousemove", str(x2), str(y2), "mouseup", "1")
+    # Openbox starts the drag on the first motion. Give it a second one to move the window.
+    run("xdotool", "mousemove", str(x1), str(y1), "mousedown", "1", "sleep", "0.02",
+        "mousemove", str((x1 + x2) // 2), str((y1 + y2) // 2), "sleep", "0.02",
+        "mousemove", str(x2), str(y2), "sleep", "0.02", "mouseup", "1")
     return told()
 
 
