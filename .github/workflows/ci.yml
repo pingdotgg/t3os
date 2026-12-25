@@ -29,12 +29,13 @@ jobs:
         run: |
           sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
           command -v nft || { sudo apt-get update -q && sudo apt-get install -yq nftables; }
+      # A process for each file, some at the same time, because a Mac is slow.
       - name: Unit tests
-        run: python3 -m unittest discover tests
+        run: ls tests | grep '^test_.*py$' | xargs -P 6 -n 1 python3 -m unittest discover tests -p
       # The doctor and the setup scripts must work with a Mac's own Python 3.9.
       - name: Unit tests with Apple's Python
         if: runner.os == 'macOS'
-        run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/python3 -m unittest discover tests
+        run: ls tests | grep '^test_.*py$' | PATH=/usr/bin:/bin:/usr/sbin:/sbin xargs -P 6 -n 1 /usr/bin/python3 -m unittest discover tests -p
 
   lint:
     runs-on: ubuntu-24.04

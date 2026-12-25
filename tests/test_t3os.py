@@ -76,7 +76,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class CommandTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()) if hasattr(self, "enterContext") else self.folder())
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        with mock.patch("socket.getfqdn"):  # the name of 127.0.0.1 can take a Mac 35 s
+            self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.files, self.server.asked, self.server.posted, self.server.answer = {}, [], [], 204
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
