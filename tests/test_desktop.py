@@ -166,8 +166,28 @@ class SpaceDaemonTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
 class SweepTests(unittest.TestCase):
+    def _sweep_fixture(self, space, n: int, procs: list, key: str = "") -> None:
+        """Run space.sweep(n, key) while refusing to signal any process outside our test's sessions."""
+        allowed = {proc.pid for proc in procs}
+        real_signal = space.signal_if_same
+
+        def guarded_signal(pid: int, started: str, sig: int) -> None:
+            try:
+                sid = os.getsid(pid)
+            except OSError:
+                return
+            if sid not in allowed:
+                raise AssertionError(f"sweep tried to signal non-fixture pid {pid} (sid {sid})")
+            real_signal(pid, started, sig)
+
+        with mock.patch.object(space, "signal_if_same", side_effect=guarded_signal), redirect_stderr(io.StringIO()):
+            space.sweep(n, key)
+
     def test_sweep_stops_apps_and_not_nested_agents(self):
         space = load_space()
+        # Use a PID-scoped display far above real spaces (:101..:140) so parallel or live runs never collide.
+        n = 10000 + (os.getpid() % 50000)
+        disp = space.display(n)
         def state(pid: int) -> str:
             path = Path(f"/proc/{pid}/stat")
             try:
@@ -204,7 +224,7 @@ class SweepTests(unittest.TestCase):
             "import time; open('/proc/self/comm', 'wb').write(b'aaaaaaaaaaaaaa\\xe2\\x80\\xa6'); "
             "print('ready', flush=True); time.sleep(60)"
         )
-        env = {"DISPLAY": ":139", "PATH": "/usr/bin:/bin"}
+        env = {"DISPLAY": disp, "PATH": "/usr/bin:/bin"}
         procs, alive_pids, dead_pids = [], [], []
         r_err, w_err = os.pipe()
         try:
@@ -232,6 +252,25 @@ class SweepTests(unittest.TestCase):
                 procs.append(piped)
                 alive_pids.extend([piped.pid, int(piped.stdout.readline()), wait_pid(Path(tmp, "tee.pid"))])
                 dead_pids.append(wait_pid(Path(tmp, "bg.pid")))
+
+                # Env-cleared middle pipeline stage (`codex | env -i cat | tee`): tee must still survive.
+                env_pipe = subprocess.Popen(
+                    ["sh", "-c",
+                     f'"{sys.executable}" -c "$1" codex | env -i /bin/cat | '
+                     f'sh -c \'echo $$ >"{tmp}/etee.pid"; exec tee "{tmp}/elog"\'', "sh", agent],
+                    stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True,
+                )
+                procs.append(env_pipe)
+                alive_pids.extend([env_pipe.pid, int(env_pipe.stdout.readline()), wait_pid(Path(tmp, "etee.pid"))])
+
+                # Display wrapper -> env-cleared intermediate -> codex: wrapper must still survive.
+                cleared_wrap = subprocess.Popen(
+                    ["sh", "-c",
+                     f'env -i /bin/sh -c \'"{sys.executable}" -c "$1" codex; :\' sh "$1"; sleep 60', "sh", agent],
+                    stdout=subprocess.PIPE, stderr=w_err, env=env, start_new_session=True,
+                )
+                procs.append(cleared_wrap)
+                alive_pids.extend([cleared_wrap.pid, int(cleared_wrap.stdout.readline())])
 
                 # Upstream (`feeder | codex`): feeder survives.
                 upstream = subprocess.Popen(
@@ -296,8 +335,7 @@ class SweepTests(unittest.TestCase):
                 procs.append(app)
                 app.stdout.readline()
 
-                with redirect_stderr(io.StringIO()):
-                    space.sweep(39)
+                self._sweep_fixture(space, n, procs)
 
                 self.assertIsNotNone(app.wait(5))
                 for pid in dead_pids:
@@ -318,6 +356,8 @@ class SweepTests(unittest.TestCase):
 
     def test_keyed_sweep_spares_outer_agent_and_nested_agent_pipelines(self):
         space = load_space()
+        n = 10000 + (os.getpid() % 50000)
+        disp = space.display(n)
         def state(pid: int) -> str:
             path = Path(f"/proc/{pid}/stat")
             try:
@@ -331,7 +371,7 @@ class SweepTests(unittest.TestCase):
                 time.sleep(0.01)
             return int(path.read_text().strip())
 
-        key = "sweep-key-test"
+        key = f"sweep-key-{os.getpid()}"
         with tempfile.TemporaryDirectory() as tmp:
             # Tiny helper programs so the shell lines below stay readable.
             Path(tmp, "hold.py").write_text(
@@ -345,25 +385,25 @@ class SweepTests(unittest.TestCase):
             Path(tmp, "outer.py").write_text(
                 "import os, subprocess, sys, time\n"
                 "open('/proc/self/comm', 'w').write('claude')\n"
-                "tmp, py = sys.argv[1], sys.executable\n"
+                "tmp, py, disp = sys.argv[1], sys.executable, sys.argv[2]\n"
                 "hold = f'{tmp}/hold.py'\n"
-                # 1) Keyed loop shell (no DISPLAY, stays alive after app dies) running an app with DISPLAY=:139 -> both stop.
-                "p1 = subprocess.Popen(['sh', '-c', f'echo $$ >\"{tmp}/loop.pid\"; DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/app.pid\"; sleep 60'], "
+                # 1) Keyed loop shell (no DISPLAY, stays alive after app dies) running an app with DISPLAY -> both stop.
+                "p1 = subprocess.Popen(['sh', '-c', f'echo $$ >\"{tmp}/loop.pid\"; DISPLAY={disp} \"{py}\" \"{hold}\" \"{tmp}/app.pid\"; sleep 60'], "
                 "stdin=subprocess.PIPE)\n"
-                # 2) Keyed wrapper (no DISPLAY) running a background DISPLAY=:139 app (stopped, must not pull wrap down)
-                #    plus `codex` (DISPLAY=:139) piped into a keyed `read` subshell (no DISPLAY, stays alive) whose
-                #    child has DISPLAY=:139 and stdin redirected (child stops, subshell survives).
+                # 2) Keyed wrapper (no DISPLAY) running a background DISPLAY app (stopped, must not pull wrap down)
+                #    plus `codex` (DISPLAY) piped into a keyed `read` subshell (no DISPLAY, stays alive) whose
+                #    child has DISPLAY and stdin redirected (child stops, subshell survives).
                 "p2 = subprocess.Popen(['sh', '-c', "
                 "f'echo $$ >\"{tmp}/wrap.pid\"; "
-                "DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/wapp.pid\" >/dev/null & "
-                "DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/codex.pid\" codex | "
-                "sh -c \\'echo $$ >\"{tmp}/sub.pid\"; read -r _; DISPLAY=:139 \"{py}\" \"{hold}\" \"{tmp}/subchild.pid\" </dev/null; sleep 60\\' ; sleep 60'], "
+                "DISPLAY={disp} \"{py}\" \"{hold}\" \"{tmp}/wapp.pid\" >/dev/null & "
+                "DISPLAY={disp} \"{py}\" \"{hold}\" \"{tmp}/codex.pid\" codex | "
+                "sh -c \\'echo $$ >\"{tmp}/sub.pid\"; read -r _; DISPLAY={disp} \"{py}\" \"{hold}\" \"{tmp}/subchild.pid\" </dev/null; sleep 60\\' ; sleep 60'], "
                 "stdout=subprocess.PIPE)\n"
                 "print(os.getpid(), flush=True)\n"
                 "time.sleep(60)\n"
             )
             outer = subprocess.Popen(
-                [sys.executable, f"{tmp}/outer.py", tmp],
+                [sys.executable, f"{tmp}/outer.py", tmp, disp],
                 stdout=subprocess.PIPE,
                 env={"PATH": "/usr/bin:/bin", "CLAUDE_CODE_SESSION_ID": key},
                 start_new_session=True,
@@ -378,8 +418,7 @@ class SweepTests(unittest.TestCase):
                 sub_pid = wait_pid(Path(tmp, "sub.pid"))
                 subchild_pid = wait_pid(Path(tmp, "subchild.pid"))
 
-                with redirect_stderr(io.StringIO()):
-                    space.sweep(39, key)
+                self._sweep_fixture(space, n, [outer], key)
 
                 for pid in (loop_pid, app_pid, wapp_pid, subchild_pid):
                     self.assertIn(state(pid), ("Z", "X"), f"pid {pid} should be stopped")

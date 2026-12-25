@@ -200,6 +200,9 @@ def on_display(n: int, key: str = "") -> dict[int, str]:
 
     # A nested agent (unlike the outer agent, which started headless) has
     # DISPLAY=:10N itself or on a wrapper ancestor up to the outer agent.
+    # Walk to the outer agent so an env-cleared intermediate wrapper does not
+    # cut the chain, then keep only up to the highest ancestor matching the
+    # display or session key (never unrelated ancestors like systemd).
     protected: set[int] = set()
     for pid, (parent, _, comm) in meta.items():
         if comm not in AGENTS:
@@ -207,12 +210,14 @@ def on_display(n: int, key: str = "") -> dict[int, str]:
         chain = [pid]
         cur = parent
         while cur in meta and meta[cur][2] not in AGENTS and cur not in chain:
-            if want.isdisjoint(envs.get(cur, ())) and (not mark or mark.isdisjoint(envs.get(cur, ()))):
-                break
             chain.append(cur)
             cur = meta[cur][0]
-        if any(not want.isdisjoint(envs.get(p, ())) for p in chain):
-            protected.update(chain)
+        last = max(
+            (i for i, p in enumerate(chain) if not (want | mark).isdisjoint(envs.get(p, ()))),
+            default=-1,
+        )
+        if last >= 0 and any(not want.isdisjoint(envs.get(p, ())) for p in chain[:last + 1]):
+            protected.update(chain[:last + 1])
     if protected:
         # Spare descendants of nested agents (shell commands, MCP servers).
         nested = {p for p in protected if meta[p][2] in AGENTS}
@@ -227,14 +232,15 @@ def on_display(n: int, key: str = "") -> dict[int, str]:
                 seen.add(cur)
                 cur = meta[cur][0]
         # Spare pipeline and process-substitution peers (e.g. `codex | tee`,
-        # `relay > >(tee)`, `cat | codex`), walking downstream and upstream
-        # separately. For wrappers, inspect only fds 0-2 (plus 10-19 for shells,
-        # which save redirected stdio there) so pipes on other fds (such as
-        # Popen pipes or bash coproc fds 60+) to a wrapper's own apps never spare them.
+        # `codex | env -i S | tee`, `relay > >(tee)`, `cat | codex`), walking
+        # downstream and upstream separately. For wrappers and env-cleared
+        # stages, inspect only fds 0-2 (plus 10-19 for shells) so pipes on other
+        # fds (such as Popen pipes or bash coproc fds 60+) never spare apps.
         wrappers = protected - seeds
+        matched = want | mark
         pipes = {
-            p: pipes_of(p, wrapper=p in wrappers) for p in meta
-            if p in protected or (meta[p][2] not in AGENTS and not (want | mark).isdisjoint(envs.get(p, ())))
+            p: pipes_of(p, wrapper=p in wrappers or (p not in seeds and matched.isdisjoint(envs.get(p, ()))))
+            for p in meta if p in protected or meta[p][2] not in AGENTS
         }
         initial = set(protected)
         for src, dst in ((1, 0), (0, 1)):
