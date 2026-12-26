@@ -115,6 +115,68 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(run(*args), " ".join(args))
         self.assertEqual(run("x", display=None), "x")
 
+    def test_only_provisioning_enables_screen_services(self):
+        sbin = ROOT / "usr/local/sbin"
+        setup = (sbin / "t3os-desktop-setup").read_text().replace("/etc/", "./etc/") \
+            .replace("/usr/local/lib/t3os/packages.sh", "./packages.sh")
+        firstboot = (sbin / "t3os-firstboot").read_text()
+        desktop = firstboot.split("\ndesktop() {", 1)[1].split("}", 1)[0]
+        mocks = r"""
+apt-get() { :; }
+usermod() { :; }
+glib-compile-schemas() { :; }
+google-chrome-stable() { :; }
+systemctl() {
+    echo "$*"
+    return "$status"
+}
+"""
+        units = [f"t3os-{name}.service" for name in ("display", "wm", "panel", "spaced")]
+
+        def run(root, command, status=0):
+            return subprocess.run(["bash", "-ec", 'one_apt() { "$@"; }\n' + command], cwd=root,
+                                  capture_output=True, text=True, env={
+                                      "PATH": "/usr/bin:/bin", "T3OS_USER": "tester", "status": str(status)})
+
+        # None is first boot. Existing installations need no new marker, even with all units off.
+        for off in (None, [], *([unit] for unit in units), units, units[2:]):
+            with self.subTest(off=off), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for folder in ("etc/xdg/openbox", "etc/xdg/t3os", "etc/t3os"):
+                    (root / folder).mkdir(parents=True)
+                (root / "etc/xdg/openbox/rc.xml").touch()
+                (root / "etc/t3os/settings").touch()
+                (root / "etc/t3os/AGENTS.md").write_text("notes")
+                shutil.copy(ROOT / "usr/local/lib/t3os/packages.sh", root)
+                (root / "setup").write_text(mocks + setup)
+                user = root / "etc/systemd/user"
+                wants = user / "default.target.wants"
+                wants.mkdir(parents=True)
+                for unit in units:
+                    shutil.copy(ROOT / "etc/systemd/user" / unit, user)
+
+                if off is None:
+                    provision = desktop.replace("/usr/local/sbin/t3os-desktop-setup", "bash ./setup")
+                    result = run(root, provision)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.split(), ["--global", "enable", *units])
+                    self.assertEqual(run(root, provision, status=42).returncode, 42)
+                    continue
+
+                enabled = set(units) - set(off)
+                for unit in enabled:
+                    (wants / unit).symlink_to(user / unit)
+                if off == units[2:]:
+                    (user / units[-1]).unlink()
+                    (user / units[-1]).symlink_to("/dev/null")
+                result = run(root, "bash ./setup")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual({link.name for link in wants.iterdir()}, enabled)
+                if off == units[2:]:
+                    self.assertEqual(os.readlink(user / units[-1]), "/dev/null")
+                self.assertIn("notes", (root / "etc/codex/managed_config.toml").read_text())
+
     def test_setup_does_not_take_our_chrome_wrapper_for_chrome(self):
         setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
         self.assertNotRegex(setup, r"command -v google-chrome\b(?!-stable)")
@@ -146,6 +208,14 @@ class DesktopTests(unittest.TestCase):
         # The console font of the box has these two and no half blocks.
         self.assertEqual({c for c in issue if ord(c) > 126}, {"█", "■"})
 
+    def test_links_from_programs_open_in_our_chrome(self):
+        apps = ROOT / "usr/local/share/applications"
+        ours, menu = ((apps / f"{name}.desktop").read_text() for name in ("com.google.Chrome", "t3os-chrome"))
+        command = re.compile(r"^Exec=google-chrome .*--no-first-run.*", re.M)
+        self.assertEqual(command.findall(ours), command.findall(menu))
+        self.assertEqual(len(command.findall(ours)), 1)
+        self.assertNotIn("MimeType", ours)  # it would put Chrome before the other browsers
+
 
 @unittest.skipIf(sys.version_info < (3, 10), "t3os-space runs only on the box, which has Python 3.14")
 class SpaceDaemonTests(unittest.TestCase):
@@ -156,6 +226,7 @@ class SpaceDaemonTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
+        self.space.x_socket = lambda n: f"{tmp.name}/X{100 + n}"
         self.by_key = self.home / "by-key"
         mocks = mock.patch.multiple(space, DIR=tmp.name, SOCK=f"{tmp.name}/ctl.sock", BY_KEY=str(self.by_key),
                                     HOME=tmp.name, sweep=mock.DEFAULT, in_space=mock.DEFAULT, subprocess=mock.DEFAULT,
@@ -167,11 +238,8 @@ class SpaceDaemonTests(unittest.TestCase):
 
     def only(self, numbers: int) -> None:
         """Leaves this many screen numbers. The real screens of the PC that runs the test do not count."""
-        self.space.MAX, real = numbers, os.path.exists
-        for patch in (mock.patch.object(self.space, "listens", return_value=False),
-                      mock.patch("os.path.exists", lambda p: not str(p).startswith("/tmp/.X11-unix/") and real(p))):
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.space.MAX = numbers
+        self.space.listens = lambda n: False
 
     def test_a_folder_in_tmp_from_another_account_is_refused(self):
         self.space.own_dir()
@@ -313,6 +381,16 @@ class SpaceDaemonTests(unittest.TestCase):
             ports = {1: program.getsockname()[1]}
             with mock.patch.object(self.space, "port", lambda n: ports.get(n, 0)):  # 0: any free port
                 self.assertEqual(self.space.Spaces().create("Claude"), 3)
+
+    @unittest.skipUnless(sys.platform == "linux", "abstract Unix sockets need Linux")
+    def test_an_x_server_can_use_a_number_without_a_socket_file(self):
+        self.only(2)
+        spaces = self.space.Spaces()
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind("\0" + self.space.x_socket(1))
+            server.listen()
+            self.assertEqual(spaces.create("first"), 2)
+        self.assertEqual(spaces.create("second"), 1)
 
     def test_the_tailnet_gets_the_open_screens_and_no_others(self):
         shared = {"5911": {"TCPForward": "localhost:5911"},  # from a daemon that crashed

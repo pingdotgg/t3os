@@ -47,7 +47,7 @@ COPYFILE_DISABLE=1 tar -C "$here/root" -cf - \
   usr/local/lib/t3os/panel usr/local/lib/t3os/release usr/local/bin/google-chrome \
   usr/local/share/t3os usr/local/share/fonts/t3os usr/local/share/themes/t3os \
   etc/gtk-3.0/settings.ini etc/gtk-4.0/settings.ini usr/share/glib-2.0/schemas/90_t3os.gschema.override \
-  usr/local/share/applications/t3os-chrome.desktop etc/xdg/t3os/openbox-menu.xml \
+  usr/local/share/applications etc/xdg/t3os/openbox-menu.xml \
   etc/systemd/user/t3os-space-.slice.d/90-limit.conf usr/local/bin/t3os-space \
   etc/systemd/user/t3os-spaced.service \
   usr/local/sbin/t3os-desktop-setup usr/local/lib/t3os/packages.sh usr/local/bin/t3os etc/codex/hooks.json \
@@ -56,7 +56,7 @@ COPYFILE_DISABLE=1 tar -C "$here/root" -cf - \
   etc/t3os/AGENTS.md etc/tmpfiles.d/t3os-spaces.conf etc/sysctl.d/90-t3os.conf |
   r 'set -o pipefail; sudo tar -C / --no-same-owner -xvf - 2>/dev/null | (cd / && sudo xargs -d "\n" chmod u=rwX,go=rX)'
 r 'sudo tee /usr/local/bin/t3os-doctor >/dev/null && sudo chmod 755 /usr/local/bin/t3os-doctor' <"$here/../bin/t3os-doctor"
-r 'sudo /usr/local/sbin/t3os-desktop-setup >/dev/null'
+r 'sudo /usr/local/sbin/t3os-desktop-setup --enable-services >/dev/null'
 # Sandboxes need unprivileged user namespaces (see 90-t3os.conf).
 r 'sudo sysctl --system >/dev/null'
 # Again: an agent may have opened a screen during setup. Both restarts below

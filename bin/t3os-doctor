@@ -69,6 +69,7 @@ MANIFEST = Path("/etc/t3os/AGENTS.md")
 HISTORY = Path("/var/lib/t3os/history.jsonl")
 SPACES_SOCK = "/tmp/t3os-spaces/ctl.sock"
 AGENT_SHELL = "/usr/local/lib/t3os/agent-shell.sh"
+DESKTOP_MCP = "/usr/local/lib/t3os/desktop_mcp.py"
 CLAUDE_MANAGED = Path("/etc/claude-code")
 CODEX_MANAGED = Path("/etc/codex/managed_config.toml")
 CDP_PORT = 9222
@@ -150,8 +151,8 @@ def pmset_values(text: str) -> Dict[str, int]:
 def toml_top(text: str, key: str) -> Optional[str]:
     """A top-level string key from a TOML file, without a TOML parser (Python 3.9)."""
     top = re.split(r"^\s*\[", text, maxsplit=1, flags=re.M)[0]
-    match = re.search(rf'^\s*{re.escape(key)}\s*=\s*"([^"]*)"', top, re.M)
-    return match.group(1) if match else None
+    match = re.search(rf"""^\s*{re.escape(key)}\s*=\s*(["'])(.*?)\1""", top, re.M)
+    return match.group(2) if match else None
 
 
 def snapper_subvolumes(config_dir: Path) -> List[str]:
@@ -254,6 +255,8 @@ def boot_sleep(box: Box) -> Result:
     if box.linux:
         targets = ["sleep", "suspend", "hibernate", "hybrid-sleep"]
         states = run(["systemctl", "is-enabled"] + [t + ".target" for t in targets])[1].split()
+        if len(states) != len(targets):
+            return WARN, "cannot read the state of every sleep target"
         unmasked = [t for t, s in zip(targets, states) if s != "masked"]
         return (WARN, "not masked: " + ", ".join(unmasked)) if unmasked else (OK, "sleep targets masked")
     sleep = box.pmset.get("sleep", -1)
@@ -786,10 +789,21 @@ def mcp_tools(command: List[str], env: Dict[str, str]) -> Tuple[List[str], str]:
     return [], last_line(proc.stderr) or f"exit {proc.returncode}"
 
 
+def desktop_mcp_command(entry: object) -> Optional[List[str]]:
+    """Run no other program that the settings name, only the system's Python with the t3os script."""
+    if not isinstance(entry, dict):
+        return None
+    command, args = entry.get("command"), entry.get("args")
+    allowed = command == "/usr/bin/python3" and args in ([DESKTOP_MCP], ["-u", DESKTOP_MCP])
+    return [command, *args] if allowed else None
+
+
 @check("screen", "desktop-mcp", linux_only=True)
 def screen_desktop_mcp(box: Box) -> Result:
     try:
-        claude = (json.loads(read(box.home / ".claude.json", "{}")).get("mcpServers") or {}).get("desktop")
+        parsed = json.loads(read(box.home / ".claude.json", "{}"))
+        servers = parsed.get("mcpServers") if isinstance(parsed, dict) else None
+        claude = servers.get("desktop") if isinstance(servers, dict) else None
     except ValueError:
         claude = None
     settings = read(box.home / ".codex/config.toml")
@@ -799,32 +813,30 @@ def screen_desktop_mcp(box: Box) -> Result:
         problems.append("not set up in Codex")
     elif not re.search(r'^\s*default_tools_approval_mode\s*=\s*"approve"', codex.group(1), re.M):
         problems.append("Codex asks at each call, and `codex exec` cannot answer")
-    command = [claude.get("command", "")] + claude.get("args", []) if claude else []
+    claude_command = desktop_mcp_command(claude) if claude else None
     if claude:
-        tools, error = mcp_tools(command, box.env)
-        if "screenshot" not in tools:
-            problems.append("the desktop server does not start: " + (error or "no screenshot tool"))
+        if claude_command:
+            tools, error = mcp_tools(claude_command, box.env)
+            if "screenshot" not in tools:
+                problems.append("the desktop server does not start: " + (error or "no screenshot tool"))
+        else:
+            problems.append(f"Claude Code must start the desktop server with /usr/bin/python3 {DESKTOP_MCP}")
     if codex and sys.version_info >= (3, 11):  # tomllib. A t3os PC has it
         import tomllib
         try:
             server = tomllib.loads(settings)["mcp_servers"]["desktop"]
         except tomllib.TOMLDecodeError:  # its text can name private folders
             return FAIL, "; ".join([*problems, "Codex cannot read ~/.codex/config.toml"])
-        try:
-            codex_command = [server.get("command", ""), *server.get("args", [])]
-            line = " ".join(codex_command)
-        except TypeError:  # Codex cannot read it either
-            server, codex_command, line = {}, [], ""
         if server.get("enabled") is False:
             problems.append("disabled in Codex")
-        elif codex_command != command:  # Claude Code's command ran already
-            # Run no other program that the settings name, only a Python with the t3os script.
-            if re.fullmatch(r"(/\S+/)?python[\d.]*( -u)? /usr/local/lib/t3os/desktop_mcp\.py", line):
+        else:
+            codex_command = desktop_mcp_command(server)
+            if not codex_command:
+                problems.append(f"Codex must start the desktop server with /usr/bin/python3 {DESKTOP_MCP}")
+            elif codex_command != claude_command:  # Claude Code's command ran already
                 tools, error = mcp_tools(codex_command, box.env)
                 if "screenshot" not in tools:
                     problems.append("the desktop server does not start in Codex: " + (error or "no screenshot tool"))
-            else:
-                problems.append("Codex must start the desktop server with python3 /usr/local/lib/t3os/desktop_mcp.py")
     return (FAIL, "; ".join(problems)) if problems else (OK, "Claude Code and Codex")
 
 
@@ -1183,27 +1195,40 @@ def limits_git_tmp_packs(box: Box) -> Result:
     """Leftover packs from git fetches that were killed mid-download."""
     count = size = 0
     seen = set()
-    deadline = time.time() + 10
+    deadline = time.monotonic() + 10
+    roots = []
     for name in CODE_ROOTS:
         base = box.home / name
         try:
             key = (base.stat().st_dev, base.stat().st_ino)  # ~/code and ~/Code on APFS
         except OSError:
             continue
-        if key in seen:
-            continue
-        seen.add(key)
-        for dirpath, dirs, _ in os.walk(base):
-            if ".git" in dirs:
-                for pack in Path(dirpath, ".git/objects/pack").glob("tmp_pack_*"):
-                    try:
-                        count, size = count + 1, size + pack.stat().st_size
-                    except FileNotFoundError:
-                        continue  # Git finished and renamed the pack after glob found it.
-            depth = len(Path(dirpath).relative_to(base).parts)
-            dirs[:] = [d for d in dirs if d != "node_modules" and not d.startswith(".")] if depth < 4 else []
-            if time.time() > deadline:
+        if key not in seen:
+            seen.add(key)
+            roots.append((base, 0, True))
+    deferred = []
+    for pass_roots in (roots, deferred):
+        for start, start_depth, defer_repo in pass_roots:
+            if time.monotonic() > deadline:
                 break
+            for dirpath, dirs, _ in os.walk(start):
+                has_git = ".git" in dirs
+                if has_git:
+                    for pack in Path(dirpath, ".git/objects/pack").glob("tmp_pack_*"):
+                        try:
+                            count, size = count + 1, size + pack.stat().st_size
+                        except FileNotFoundError:
+                            continue  # Git finished and renamed the pack after glob found it.
+                depth = start_depth + len(Path(dirpath).relative_to(start).parts)
+                kids = [d for d in dirs if d != "node_modules" and not d.startswith(".")] if depth < 4 else []
+                if defer_repo and has_git and depth > 0:
+                    # os.walk follows a link that it starts from, and would count that folder twice.
+                    deferred.extend((Path(dirpath, d), depth + 1, False) for d in kids if not os.path.islink(Path(dirpath, d)))
+                    dirs[:] = []
+                else:
+                    dirs[:] = kids
+                if time.monotonic() > deadline:
+                    break
     if size < 1e9:
         return OK, f"{count} leftover packs" if count else ""
     return (FAIL if size > 50e9 else WARN), f"{count} leftover git tmp_pack files, {gb(size)}"
@@ -1235,7 +1260,8 @@ def probe_command(target: str) -> List[str]:
                 "-o", "LogLevel=ERROR", target, remote]
     # Copy what sshd gives a non-interactive command, so `local` means the same:
     # systemctl --user needs the runtime folder, and SSH_CLIENT makes Bash read
-    # ~/.bashrc, where the PATH for node and pnpm is.
+    # ~/.bashrc, where the PATH for node and pnpm is. `cd /`, because in a project
+    # Python would import the project's files, such as types.py.
     user = pwd.getpwuid(os.getuid())
     path = "/usr/bin:/bin:/usr/sbin:/sbin"
     if platform.system() == "Linux":
@@ -1243,7 +1269,7 @@ def probe_command(target: str) -> List[str]:
     return ["/usr/bin/env", "-i", f"HOME={user.pw_dir}", f"USER={user.pw_name}",
             f"LOGNAME={user.pw_name}", f"SHELL={user.pw_shell}", f"XDG_RUNTIME_DIR=/run/user/{user.pw_uid}",
             "SSH_CLIENT=127.0.0.1 0 22",
-            f"PATH={path}", user.pw_shell, "-c", remote]
+            f"PATH={path}", user.pw_shell, "-c", "cd /; " + remote]
 
 
 def check_host(target: str, source: str) -> dict:
@@ -1274,6 +1300,7 @@ def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
     rules += [(r"[\w.-]+\.ts\.net", box + ".TAILNET"), (r"/(?:home|Users)/[^/\s'\",;]+", "~"),
               (r"[\w.+-]+@[\w.-]+", f"USER@{box}"), (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "IP"),
               (r"\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b", "MAC"),
+              (r"\b(en|wl|ww)x[0-9a-f]{12}\b", r"\1xMAC"),  # names that systemd makes from the MAC
               (r"\b[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{0,4}){3,7}\b", "IP")]
     # The name of a project is private too.
     rules.append((rf"(~/(?:{'|'.join(CODE_ROOTS)}|\.t3/worktrees))/[^\s'\",;:)]+", r"\1/[redacted]"))
