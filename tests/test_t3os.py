@@ -319,6 +319,9 @@ class UpdateTests(CommandTests):
         _, out = self.run_command("update")
         self.assertIn("This PC runs it", out)
         self.assertNotIn("steps", out)
+        self.server.files = {}
+        self.assertIn("steps from 0.0.1", self.run_command("update")[1].splitlines())
+        self.assertIn("advice from 0.0.1", self.run_command("guide", "catches")[1].splitlines())
 
     def test_start_checks_the_commit_that_the_agent_reviewed(self):
         self.publish(NEW)
