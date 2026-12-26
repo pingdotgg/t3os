@@ -241,6 +241,11 @@ class LayerTests(unittest.TestCase):
                 text = (self.cache / "stage/autoinstall.yaml").read_text()
                 self.assertIn(f'\n  username: "{user}"\n', text)
 
+    def test_a_full_name_with_an_emoji_stays_readable_for_the_installer(self):
+        result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), T3OS_NAME="Ana 🎉")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('\n  realname: "Ana 🎉"\n', (self.cache / "stage/autoinstall.yaml").read_text())
+
     def test_says_which_ssh_keys_it_skips(self):
         keys = self.tmp / "keys"
         keys.write_text('# mine\n\nssh-ed25519 AAAA test\nfrom="10.0.0.0/8" ssh-ed25519 BBBB\n')

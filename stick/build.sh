@@ -305,7 +305,8 @@ python3 - "$here/autoinstall.yaml" "$user" "${T3OS_NAME:-$user}" "$zone" "$hash"
 import json, sys
 path, user, name, zone, hash = sys.argv[1:]
 text = open(path).read()
-for k, v in {"@USER@": json.dumps(user), "@NAME@": json.dumps(name), "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
+# The installer's YAML parser breaks an emoji that is written as two JSON escapes.
+for k, v in {"@USER@": json.dumps(user), "@NAME@": json.dumps(name, ensure_ascii=False), "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
     text = text.replace(k, v)
 print(text, end="")
 PY
