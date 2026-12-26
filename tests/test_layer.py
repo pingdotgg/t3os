@@ -245,9 +245,10 @@ class LayerTests(unittest.TestCase):
         # YAML rejects a literal U+0080 and folds a literal U+0085 into a space.
         for name, quoted in (("Ana 🎉", "Ana 🎉"), ("Ana\u0080\u0085B", r"Ana\u0080\u0085B")):
             with self.subTest(name=name):
-                result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), T3OS_NAME=name)
+                result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), T3OS_NAME=name, PYTHONIOENCODING="latin-1")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(f'\n  realname: "{quoted}"\n', (self.cache / "stage/autoinstall.yaml").read_text())
+                text = (self.cache / "stage/autoinstall.yaml").read_text(encoding="utf-8")
+                self.assertIn(f'\n  realname: "{quoted}"\n', text)
 
     def test_says_which_ssh_keys_it_skips(self):
         keys = self.tmp / "keys"

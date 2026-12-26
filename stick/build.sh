@@ -311,6 +311,7 @@ escapes = {n: f"\\u{n:04x}" for n in (*range(0x7f, 0xa0), 0xfffe, 0xffff)}
 realname = json.dumps(name, ensure_ascii=False).translate(escapes)
 for k, v in {"@USER@": json.dumps(user), "@NAME@": realname, "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
     text = text.replace(k, v)
+sys.stdout.reconfigure(encoding="utf-8")
 print(text, end="")
 PY
 
