@@ -777,7 +777,7 @@ def screen_desktop_mcp(box: Box) -> Result:
     except ValueError:
         claude = None
     settings = read(box.home / ".codex/config.toml")
-    codex = re.search(r"^\[mcp_servers\.desktop\][ \t]*(?:#[^\n]*)?\n(.*?)(?=^\[|\Z)", settings, re.M | re.S)
+    codex = re.search(r"^\[mcp_servers\.desktop\][ \t]*(?:#[^\n]*)?\n(.*?)(?=^[ \t]*\[|\Z)", settings, re.M | re.S)
     problems = [] if claude else ["not set up in Claude Code"]
     if not codex:
         problems.append("not set up in Codex")
@@ -792,9 +792,12 @@ def screen_desktop_mcp(box: Box) -> Result:
         import tomllib
         try:
             server = tomllib.loads(settings)["mcp_servers"]["desktop"]
+        except tomllib.TOMLDecodeError as error:
+            return FAIL, "; ".join([*problems, f"Codex cannot read ~/.codex/config.toml: {error}"])
+        try:
             codex_command = [server.get("command", ""), *server.get("args", [])]
             line = " ".join(codex_command)
-        except (TypeError, ValueError):  # Codex cannot read it either
+        except TypeError:  # Codex cannot read it either
             server, codex_command, line = {}, [], ""
         if server.get("enabled") is False:
             problems.append("disabled in Codex")
