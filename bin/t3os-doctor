@@ -771,7 +771,7 @@ def screen_desktop_mcp(box: Box) -> Result:
     problems = [] if claude else ["not set up in Claude Code"]
     if not codex:
         problems.append("not set up in Codex")
-    elif not re.search(r'^default_tools_approval_mode\s*=\s*"approve"', codex.group(1), re.M):
+    elif not re.search(r'^\s*default_tools_approval_mode\s*=\s*"approve"', codex.group(1), re.M):
         problems.append("Codex asks at each call, and `codex exec` cannot answer")
     command = [claude.get("command", "")] + claude.get("args", []) if claude else []
     if claude:
@@ -789,7 +789,7 @@ def screen_desktop_mcp(box: Box) -> Result:
             problems.append("disabled in Codex")
         elif codex_command != command:  # Claude Code's command ran already
             # Run no other program that the settings name, only a Python with the t3os script.
-            if re.fullmatch(r"(/\S+/)?python[\d.]* /usr/local/lib/t3os/desktop_mcp\.py", " ".join(codex_command)):
+            if re.fullmatch(r"(/\S+/)?python[\d.]*( -u)? /usr/local/lib/t3os/desktop_mcp\.py", " ".join(codex_command)):
                 tools, error = mcp_tools(codex_command, box.env)
                 if "screenshot" not in tools:
                     problems.append("the desktop server does not start in Codex: " + (error or "no screenshot tool"))

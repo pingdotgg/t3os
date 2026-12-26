@@ -63,6 +63,7 @@ class DesktopMcpTests(unittest.TestCase):
             for text, status, detail, started in (
                 (settings, doctor.OK, "Claude Code and Codex", 1),
                 (settings.replace("/usr/bin/", ""), doctor.OK, "Claude Code and Codex", 2),
+                (settings.replace("default_", "  default_").replace('["', '["-u", "'), doctor.OK, "Claude Code and Codex", 2),
                 ("", doctor.FAIL, "not set up in Codex", 1),
                 (settings.replace("default_", "# default_"), doctor.FAIL, "Codex asks", 1),
                 (settings + "enabled = false\n", doctor.FAIL, "disabled in Codex", 1),
