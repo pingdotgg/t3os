@@ -64,6 +64,23 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("SIL OPEN FONT LICENSE", text)
 
     @unittest.skipIf(sys.version_info < (3, 10), "t3os-space runs only on the box, which has Python 3.14")
+    def test_hold_closes_the_connection_on_enter_eof_and_interrupt(self):
+        space = load_space()
+        for end, code in (("", None), (EOFError(), "t3os-space hold: standard input closed"),
+                          (KeyboardInterrupt(), 130)):
+            with self.subTest(end=end), mock.patch.object(sys, "argv", ["t3os-space", "hold"]), \
+                    mock.patch.object(space, "connect") as connect, \
+                    mock.patch.object(space, "request", return_value={"n": 1}), \
+                    mock.patch("builtins.input", side_effect=[end]), redirect_stdout(io.StringIO()):
+                if code is None:
+                    space.main()
+                else:
+                    with self.assertRaises(SystemExit) as stopped:
+                        space.main()
+                    self.assertEqual(stopped.exception.code, code)
+                connect.return_value.__exit__.assert_called_once()
+
+    @unittest.skipIf(sys.version_info < (3, 10), "t3os-space runs only on the box, which has Python 3.14")
     def test_the_menu_lists_the_screens_and_works_without_the_daemon(self):
         space = load_space()
         for live, first in (({"1": "Claude · a&b"}, "1  Claude · a&b"), (OSError(), "None right now")):

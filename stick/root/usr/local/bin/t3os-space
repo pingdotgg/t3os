@@ -462,7 +462,12 @@ def main() -> None:
     elif cmd == "hold":
         with connect() as conn:
             print(request(conn, {"op": "create", "label": "manual test"}))
-            input("Holding the space. Press Enter or Ctrl+C to destroy it. ")
+            try:
+                input("Holding the space. Press Enter or Ctrl+C to destroy it. ")
+            except EOFError:
+                sys.exit("t3os-space hold: standard input closed")
+            except KeyboardInterrupt:
+                sys.exit(130)
     else:
         print(__doc__.split("\n\n")[-1], file=sys.stderr)
         sys.exit(2)
