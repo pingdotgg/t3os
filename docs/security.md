@@ -146,6 +146,8 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
 - The packages of Ubuntu, GitHub CLI and Tailscale come already installed, in one file of
   the release, `t3os-packages.squashfs`. The Release workflow on GitHub builds it from
   their package sources, and `t3os-packages.txt` in the release lists what is inside.
+  Rust is in it too, from the Rust project's own website. It is not in that list, and apt
+  does not update it.
   `stick/build.sh` accepts the file only if it has the hash in `stick/layer.sha256`. To
   check that it is the file of the release:
 
