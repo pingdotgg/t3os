@@ -384,35 +384,40 @@ class Spaces:
         """The connection of screen n ended. T3 Code ends an agent after Stop, and after 2
         minutes with nothing to do, and the next message starts it again with the same key.
         So wait for that before the screen goes."""
-        if n in self.keys and x_runs(n):
-            path = f"{BY_KEY}/{self.keys[n]}"
-            with self.lock:
-                # Until the session takes the screen back, its new shell commands must not get
-                # this DISPLAY. The end of the wait stops everything that has it.
-                with contextlib.suppress(FileNotFoundError), open(path) as f:
-                    if f.read() == f"{display(n)}\n":
-                        os.replace(path, f"{path}.{n}")
-                wait = self.waiting[n] = threading.Event()
-                for oldest in list(self.waiting.values())[:-KEEP_MAX]:
-                    oldest.set()
-            wait.wait(KEEP)
-            with self.lock:
-                if self.waiting.get(n) is not wait:
-                    return  # the session has it again
-                del self.waiting[n]
-                with contextlib.suppress(FileNotFoundError):
-                    os.remove(f"{path}.{n}")
+        with contextlib.suppress(OSError):  # with a full disk, the screen closes now
+            if n in self.keys and x_runs(n) and not self.wait(n, f"{BY_KEY}/{self.keys[n]}"):
+                return
         self.destroy(n)
+
+    def wait(self, n: int, path: str) -> bool:
+        """False if the session took screen n back."""
+        with self.lock:
+            # daemon() needs this file after a crash.
+            with open(f"{path}.{n}", "w") as f:
+                f.write(display(n) + "\n")
+            # Until the session takes the screen back, its new shell commands must not get
+            # this DISPLAY. The end of the wait stops everything that has it.
+            with contextlib.suppress(FileNotFoundError), open(path) as f:
+                if f.read() == f"{display(n)}\n":  # not of a second agent with the same session
+                    os.remove(path)
+            wait = self.waiting[n] = threading.Event()
+            for oldest in list(self.waiting.values())[:-KEEP_MAX]:
+                oldest.set()
+        wait.wait(KEEP)
+        with self.lock:
+            if self.waiting.get(n) is not wait:
+                return False
+            del self.waiting[n]
+            os.remove(f"{path}.{n}")
+        return True
 
     def take_back(self, key: str) -> int | None:
         """A screen that waits for this session. One with a dead X server closes instead."""
         with self.lock:
             for n, wait in reversed(list(self.waiting.items())):
                 if self.keys[n] == key and x_runs(n):
-                    with open(f"{BY_KEY}/{key}.{n}", "w") as f:
-                        f.write(display(n) + "\n")
-                    os.replace(f.name, f"{BY_KEY}/{key}")
-                    del self.waiting[n]  # last, so the screen still closes if the disk is full
+                    os.replace(f"{BY_KEY}/{key}.{n}", f"{BY_KEY}/{key}")
+                    del self.waiting[n]
                     wait.set()
                     return n
                 if self.keys[n] == key:

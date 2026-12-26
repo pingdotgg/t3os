@@ -396,6 +396,7 @@ class SpaceDaemonTests(unittest.TestCase):
         twin, second = start("login")  # two agents with one session
         end(first, {login, twin}, {login})
         self.assertEqual(shell.read_text(), f":{100 + twin}\n")
+        self.assertEqual((self.by_key / f"login.{login}").read_text(), f":{100 + login}\n")  # for daemon() after a crash
         other, third = start("other")
         again, first = start("login")
         self.assertEqual((again, len({login, twin, other})), (login, 3))
