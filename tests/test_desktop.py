@@ -372,8 +372,8 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertNotIn("--property=ExitType=cgroup", own)
 
     def test_a_screen_waits_for_its_session_and_for_no_other(self):
-        space, spaces, killed = self.space, self.space.SPACES, set()
-        space.listens = lambda n: n in spaces.live and n not in killed  # its X server runs
+        space, spaces, killed, shell = self.space, self.space.SPACES, set(), self.by_key / "login"
+        space.x_runs = lambda n: n not in killed
         server = space.Server(space.SOCK, space.Session)
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
@@ -393,26 +393,25 @@ class SpaceDaemonTests(unittest.TestCase):
 
         (login, first), (_, second) = start("login"), start()
         end(second, {login}, set())  # no session can ask for this one
-        end(first, {login}, {login})
-        # The end of the wait stops what has this DISPLAY, so new shell commands do not get it.
-        self.assertFalse((self.by_key / "login").exists())
-        other, second = start("other")
-        self.assertNotEqual(other, login)
+        twin, second = start("login")  # two agents with one session
+        end(first, {login, twin}, {login})
+        self.assertEqual(shell.read_text(), f":{100 + twin}\n")
+        other, third = start("other")
         again, first = start("login")
-        self.assertEqual(again, login)
-        self.assertEqual((self.by_key / "login").read_text(), f":{100 + login}\n")
-        twin, third = start("login")  # two agents with one session
-        self.assertNotIn(twin, (login, other))
-        killed.add(twin)
-        end(third, {login, other}, set())
-        end(second, {login, other}, {other})
+        self.assertEqual((again, len({login, twin, other})), (login, 3))
+        self.assertEqual(shell.read_text(), f":{100 + login}\n")
+        end(first, {login, twin, other}, {login})
+        # The end of the wait stops what has this DISPLAY, so new shell commands do not get it.
+        self.assertFalse(shell.exists())
+        killed.add(login)
+        new, first = start("login")
+        self.assertNotIn(new, (login, twin, other))
         space.KEEP_MAX = 1
-        self.assertEqual(list(self.by_key.iterdir()), [self.by_key / f"other.{other}"])  # the twin was newer
-        end(first, {login}, {login})  # the oldest goes first
-        _, first = start("login")
-        self.assertEqual((self.by_key / "login").read_text(), f":{100 + login}\n")
+        end(second, {new, twin, other}, {twin})  # the dead one closed too
+        end(third, {new, other}, {other})  # the oldest goes first
+        end(first, {new}, {new})
         space.KEEP = 0
-        end(first, set(), set())
+        end(start("login")[1], set(), set())
         self.assertEqual(list(self.by_key.iterdir()), [])
 
     def test_a_number_that_something_else_uses_is_not_given_out(self):

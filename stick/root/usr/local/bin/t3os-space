@@ -51,7 +51,7 @@ MAIN_PORT = 5999  # the main screen, :99
 HOME = os.path.expanduser("~")
 MAX = 40
 KEEP = 30 * 60  # seconds that a screen waits for its session to come back
-KEEP_MAX = 5  # screens that can wait at once. Each one can hold a browser
+KEEP_MAX = 3  # screens that can wait at once. Each one can hold a browser
 
 
 def display(n: int) -> str:
@@ -268,6 +268,11 @@ def listens(n: int) -> bool:
     return False
 
 
+def x_runs(n: int) -> bool:
+    """The X server of screen n runs. desktop_mcp.py also needs its socket file."""
+    return listens(n) and os.path.exists(x_socket(n))
+
+
 def taken(n: int) -> bool:
     """Something else uses n: an X server, a program on its port, an agent that outlived the
     last screen n, whose apps would open here, or files of that screen that nobody can delete."""
@@ -379,7 +384,7 @@ class Spaces:
         """The connection of screen n ended. T3 Code ends an agent after Stop, and after 2
         minutes with nothing to do, and the next message starts it again with the same key.
         So wait for that before the screen goes."""
-        if n in self.keys and listens(n):
+        if n in self.keys and x_runs(n):
             path = f"{BY_KEY}/{self.keys[n]}"
             with self.lock:
                 # Until the session takes the screen back, its new shell commands must not get
@@ -400,16 +405,19 @@ class Spaces:
         self.destroy(n)
 
     def take_back(self, key: str) -> int | None:
-        """The newest screen of this session, if it waits and its X server still runs."""
+        """A screen that waits for this session. One with a dead X server closes instead."""
         with self.lock:
-            n = next((n for n, owner in reversed(list(self.keys.items())) if owner == key), None)
-            if n not in self.waiting or not listens(n):
-                return None
-            with open(f"{BY_KEY}/{key}.{n}", "w") as f:
-                f.write(display(n) + "\n")
-            os.replace(f.name, f"{BY_KEY}/{key}")
-            self.waiting.pop(n).set()  # last, so the screen still closes if the disk is full
-            return n
+            for n, wait in reversed(list(self.waiting.items())):
+                if self.keys[n] == key and x_runs(n):
+                    with open(f"{BY_KEY}/{key}.{n}", "w") as f:
+                        f.write(display(n) + "\n")
+                    os.replace(f.name, f"{BY_KEY}/{key}")
+                    del self.waiting[n]  # last, so the screen still closes if the disk is full
+                    wait.set()
+                    return n
+                if self.keys[n] == key:
+                    wait.set()
+        return None
 
 
 SPACES = Spaces()
