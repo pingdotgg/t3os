@@ -86,9 +86,6 @@ DEV_SERVER = re.compile(r"\b(vite|next dev|next-server|webpack|astro dev|wrangle
 CODE_ROOTS = ("code", "Code", "src", "projects", "work", "Developer")
 # Goals that t3os has not built yet. A healthy t3os box must not fail them.
 NOT_BUILT = {"sandbox.snapshots", "screen.agent-browser", "jobs.runner"}
-# In an LXC container (stick/lxc.sh), the host decides these.
-HOST_OWNED = {"boot.sleep", "boot.watchdog", "limits.ram", "limits.swap", "limits.cpu",
-              "jobs.oom"}  # a container cannot read the kernel log
 SSH_TIMEOUT = 8
 HOST_TIMEOUT = 75
 
@@ -1193,7 +1190,6 @@ def limits_git_tmp_packs(box: Box) -> Result:
 def probe() -> dict:
     box = Box()
     results: Dict[str, Result] = {}
-    container = "T3OS_CONTAINER=1" in read("/etc/t3os/settings").splitlines()
     with ThreadPoolExecutor(len(CHECKS)) as pool:
         futures = {f"{g}.{n}": pool.submit(fn, box) for g, n, fn in CHECKS}
         for key, future in futures.items():
@@ -1203,8 +1199,6 @@ def probe() -> dict:
                 results[key] = (FAIL, f"check crashed: {error!r}")
             if key in NOT_BUILT and results[key][0] != OK and MANIFEST.is_file():
                 results[key] = (SKIP, "not built yet: " + results[key][1])
-            if container and key in HOST_OWNED:
-                results[key] = (SKIP, "the host of this container decides this")
     return {"hostname": socket.gethostname(), "os": f"{box.system} {platform.release()}",
             "user": box.user.pw_name, "checks": {k: {"status": s, "detail": d} for k, (s, d) in results.items()}}
 

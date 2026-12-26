@@ -55,13 +55,10 @@ COPYFILE_DISABLE=1 tar -C "$here/root" -cf - \
   etc/t3os/AGENTS.md etc/tmpfiles.d/t3os-spaces.conf etc/sysctl.d/90-t3os.conf |
   r 'set -o pipefail; sudo tar -C / --no-same-owner -xvf - 2>/dev/null | (cd / && sudo xargs -d "\n" chmod u=rwX,go=rX)'
 r 'sudo tee /usr/local/bin/t3os-doctor >/dev/null && sudo chmod 755 /usr/local/bin/t3os-doctor' <"$here/../bin/t3os-doctor"
-# The note of a container (lxc.sh). Before the setup, which copies AGENTS.md for Codex.
-# A container cannot set sysctls, and its host decides them.
-r 'if [ -e /etc/t3os/container.md ]; then
-     sudo sh -c "rm -f /etc/sysctl.d/90-t3os.conf; cat /etc/t3os/container.md >>/etc/t3os/AGENTS.md"; fi'
 r 'sudo /usr/local/sbin/t3os-desktop-setup >/dev/null'
 # Sandboxes need unprivileged user namespaces (see 90-t3os.conf).
-r '[ -e /etc/t3os/container.md ] || sudo sysctl --system >/dev/null'
+# In a container, the host sets them.
+r 'systemd-detect-virt --container --quiet || sudo sysctl --system >/dev/null'
 # Again: an agent may have opened a screen during setup. Both restarts below
 # delete live screens.
 idle
