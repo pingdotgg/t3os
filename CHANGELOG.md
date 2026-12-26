@@ -88,8 +88,9 @@ Wi-Fi at the first start. Most of the 49 changes come from the community again. 
 - Why: some laptops start with Wi-Fi blocked (rfkill), and then it never connected. And a mistake
   in `/etc/t3os/wifi.yaml` replaced the working settings at the next start
 - Do: install `/usr/local/sbin/t3os-wifi`
-- Only when: `/etc/t3os/wifi.yaml` exists. To keep Wi-Fi off, move that file away. A block with
-  rfkill no longer stays after a restart
+- Only when: `/etc/t3os/wifi.yaml` exists. A block with rfkill no longer stays after a restart. If
+  the user keeps Wi-Fi off that way, turn it off as "Known catches" in the README says for the
+  MediaTek card, with Ethernet connected
 - Restarts: nothing. It runs at the next start
 - Check: `grep -c 'netplan generate --root-dir' /usr/local/sbin/t3os-wifi` prints `1`
 
