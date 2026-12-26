@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -252,38 +253,49 @@ class LayerTests(unittest.TestCase):
         self.assertIn("\ninstall_rust\n", layer)
         self.assertIn("|| install_rust ||", box)
 
+    @unittest.skipUnless(sys.platform == "linux", "install_rust runs only on the box, and needs GNU tools")
     def test_rust_is_complete_or_not_there(self):
-        """cargo tells first boot that Rust is there, so it must come last."""
-        site, target = self.tmp / "site", "x86_64-unknown-linux-gnu"
+        """A Rust that is not complete in /usr/local/bin would hide Ubuntu's."""
+        site, target, local = self.tmp / "site", "x86_64-unknown-linux-gnu", self.tmp / "local"
         site.mkdir()
         (site / "channel-rust-stable.toml").write_text(
             '[pkg.cargo]\nversion = "0.9.0 (a 2026-01-01)"\n[pkg.rust]\nversion = "1.2.3 (b 2026-01-01)"\n')
+        for part, folder, name in (("rustc", "rustc", "bin/rustc"), ("cargo", "cargo", "bin/cargo"),
+                                   ("rust-std", f"rust-std-{target}", "lib/std"), ("rustc", "rustc", "share/man/man1/rustc.1")):
+            file = self.tmp / f"{part}-1.2.3-{target}" / folder / name
+            file.parent.mkdir(parents=True)
+            file.write_text(f"#!/bin/sh\necho {part}\n")
+            file.chmod(0o755)
         for part in ("rustc", "rust-std", "cargo"):
             folder = self.tmp / f"{part}-1.2.3-{target}"
-            folder.mkdir()
-            (folder / "install.sh").write_text(f'#!/bin/sh\n[ "$BROKEN" != {part} ] && echo {part} >>"$HOME/installed"\n')
-            (folder / "install.sh").chmod(0o755)
             with tarfile.open(site / f"{folder.name}.tar.xz", "w:xz") as tar:
                 tar.add(folder, folder.name)
-        lib = self.tmp / "rustlib"
-        lib.mkdir()
-        (lib / "uninstall.sh").write_text('#!/bin/sh\n: >"$HOME/installed"\n')
         packages = (STICK / "root/usr/local/lib/t3os/packages.sh").read_text()
-        self.assertIn("/usr/local/lib/rustlib/", packages)
         script = f"""set -euo pipefail
-{packages.replace("/usr/local/lib/rustlib", str(lib))}
-curl() {{ [[ $2 != */"$BLOCKED"-* ]] && cat "{site}/${{2##*/}}"; }}
+{packages.replace("/usr/local/", f"{local}/")}
+curl() {{
+  if [[ $2 != */"$PART"-* ]]; then cat "{site}/${{2##*/}}"; elif [[ $HOW == cut ]]; then kill -9 $$; else return 6; fi
+}}
+tar() {{ command tar "$@" && [[ $HOW != full || "$*" != *"/$PART"* ]]; }}
 install_rust || echo failed
 """
-        for blocked, broken, installed in (("none", "none", "rustc rust-std cargo"), ("rust-std", "none", "failed"),
-                                           ("channel", "none", "failed"), ("none", "rust-std", "failed")):
-            with self.subTest(blocked=blocked, broken=broken):
-                # What a power cut left behind.
-                (self.tmp / "installed").write_text("" if installed != "failed" else "rustc\n")
+        for part, how in (("channel", "blocked"), ("rust-std", "blocked"), ("cargo", "blocked"), ("rust-std", "cut"),
+                          ("cargo", "cut"), ("cargo", "full"), ("none", "")):
+            with self.subTest(part=part, how=how):
+                for name in ("bin", "lib", "share"):
+                    (local / name).mkdir(parents=True, exist_ok=True)
                 result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={
-                    "PATH": os.environ["PATH"], "HOME": str(self.tmp), "BLOCKED": blocked, "BROKEN": broken})
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(((self.tmp / "installed").read_text() + result.stdout).split(), installed.split())
+                    "PATH": os.environ["PATH"], "PART": part, "HOW": how})
+                usable = sorted(file.name for file in (local / "bin").iterdir() if file.exists())
+                if part == "none":
+                    self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+                    self.assertEqual(usable, ["cargo", "rustc"])
+                    self.assertTrue((local / "lib/rust/lib/std").exists())
+                    self.assertEqual(subprocess.check_output([local / "bin/cargo"], text=True), "cargo\n")
+                else:
+                    self.assertEqual(usable, [])
+                    self.assertEqual(result.stdout, "" if how == "cut" else "failed\n", result.stderr)
+                    self.assertEqual((local / "lib/rust").exists(), how == "cut")
 
 
 if __name__ == "__main__":

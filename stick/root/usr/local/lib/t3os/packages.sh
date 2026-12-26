@@ -50,22 +50,20 @@ add_github_source() {
 }
 
 # Rust from the Rust project, because Ubuntu's build of the same version compiles slower. In
-# /usr/local, where services and sudo find it too. cargo comes last: when it is there, the
-# rest is too.
+# /usr/local, where services and sudo find it too. The links come last, cargo as the very last:
+# half of an install, also from a power cut or a full disk, must not hide Ubuntu's Rust.
 install_rust() {
-  local url=https://static.rust-lang.org/dist target=x86_64-unknown-linux-gnu ok=1 tmp version part
-  tmp=$(mktemp -d)
+  local url=https://static.rust-lang.org/dist target=x86_64-unknown-linux-gnu rust=/usr/local/lib/rust ok=1 version part
+  rm -rf "$rust"
+  mkdir -p "$rust"
   version=$(curl -fsSL "$url/channel-rust-stable.toml" |
     sed -n '/^\[pkg\.rust\]$/,/^version/s/^version = "\([0-9.]*\) .*/\1/p') || ok=
-  for part in rustc rust-std cargo; do
-    [[ -z $ok ]] || curl -fsSL "$url/$part-$version-$target.tar.xz" | tar -xJ --no-same-owner -C "$tmp" || ok=
+  for part in rustc/rustc "rust-std/rust-std-$target" cargo/cargo; do
+    [[ -z $ok ]] || curl -fsSL "$url/${part%/*}-$version-$target.tar.xz" |
+      tar -xJ --no-same-owner --strip-components=2 -C "$rust" "${part%/*}-$version-$target/${part#*/}" || ok=
   done
-  for part in rustc rust-std cargo; do
-    [[ -z $ok ]] || "$tmp/$part-$version-$target/install.sh" || ok=
-  done
-  rm -rf "$tmp"
-  [[ -z $ok ]] || return 0
-  # Half of it, also from a power cut, would hide Ubuntu's Rust, because /usr/local comes first.
-  [[ ! -e /usr/local/lib/rustlib/uninstall.sh ]] || bash /usr/local/lib/rustlib/uninstall.sh
+  if [[ -n $ok ]] && sync -f "$rust" && cp -rsf "$rust/share/man" /usr/local/share/ &&
+    ln -sf "$rust"/bin/rust* /usr/local/bin/ && ln -sf "$rust/bin/cargo" /usr/local/bin/; then return; fi
+  rm -rf "$rust"
   return 1
 }
