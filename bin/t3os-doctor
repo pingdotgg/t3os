@@ -306,6 +306,13 @@ def boot_watchdog(box: Box) -> Result:
         issues.append("no reboot after a kernel panic (kernel.panic=0)")
     if watchdog in ("", "0", "infinity"):
         issues.append("no hardware watchdog (RuntimeWatchdogSec unset)")
+    # Set, but PID 1 found no device.
+    elif not run(["systemctl", "show", "-p", "WatchdogDevice", "--value"])[1].strip():
+        if run(["systemctl", "show", "-p", "Result", "--value", "hw-watchdog-load.service"])[1].strip() == "exec-condition":
+            issues.append("hardware watchdog off: the PC restarted within 5 minutes after its driver was loaded. t3os tries "
+                          "it again after 30 days. To try it at the next start, delete /var/lib/t3os/watchdog-try")
+        else:
+            issues.append("no hardware watchdog found")
     return (WARN, "; ".join(issues)) if issues else (OK, f"panic reboot {panic}s, watchdog {watchdog}")
 
 

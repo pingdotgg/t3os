@@ -71,6 +71,18 @@ class OomTests(unittest.TestCase):
             self.assertEqual(doctor.jobs_oom(None), (doctor.OK, "no OOM kills in 30 days"))
 
 
+class WatchdogTests(unittest.TestCase):
+    def test_a_watchdog_that_systemd_wants_but_does_not_have_is_not_ok(self):
+        for device, result, expected in (("/dev/watchdog0", "success", "watchdog 30s"), ("", "success", "no hardware watchdog found"),
+                                         ("", "exec-condition", "delete /var/lib/t3os/watchdog-try")):
+            answers = {"RuntimeWatchdogUSec": "30s", "WatchdogDevice": device, "Result": result}
+            with self.subTest(expected), mock.patch.object(doctor, "read", return_value="10\n"), \
+                    mock.patch.object(doctor, "run", side_effect=lambda cmd: (0, answers[cmd[3]] + "\n", "")):
+                status, detail = doctor.boot_watchdog(None)
+                self.assertEqual(status, doctor.OK if device else doctor.WARN)
+                self.assertIn(expected, detail)
+
+
 class OrphanTests(unittest.TestCase):
     def test_a_service_of_its_own_is_not_an_orphan(self):
         units = {"11": "app.slice/run-u5.service", "12": "app.slice/t3code.service", "13": "session-4.scope"}

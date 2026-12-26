@@ -1,14 +1,23 @@
 # Ubuntu deny-lists the watchdog drivers, so systemd-modules-load skips them.
-# Load one before PID 1 looks for /dev/watchdog0.
+# Load one here. PID 1 looks for /dev/watchdog0 again and again (90-t3os.conf).
+# On some PCs the watchdog is broken and restarts the PC at once. So the file watchdog-try
+# is on the disk for the first 5 minutes. If a start finds it, the last one ended in that
+# time, and this service does not load the driver again for 30 days.
 [Unit]
 Description=Load the hardware watchdog driver (AMD sp5100_tco or Intel iTCO_wdt)
-DefaultDependencies=no
-Before=sysinit.target
+# Not during first boot: a restart in the middle of a package install can break the system.
+# Builds from before 0.0.1 have the second file.
+ConditionPathExists=|/var/lib/t3os/done
+ConditionPathExists=|/var/lib/t3box/done
 ConditionPathExists=!/dev/watchdog0
 
 [Service]
-Type=oneshot
-ExecStart=-/bin/sh -c 'modprobe sp5100_tco || modprobe iTCO_wdt'
+ExecCondition=/bin/sh -c '[ -z "$(find /var/lib/t3os -maxdepth 1 -name watchdog-try -mtime -30)" ]'
+ExecStartPre=/bin/sh -c 'touch /var/lib/t3os/watchdog-try && sync'
+# iTCO_wdt also loads on a PC without a watchdog. Then there is nothing to wait for.
+ExecStart=/bin/sh -c 'modprobe sp5100_tco || modprobe iTCO_wdt; sleep 10; [ ! -e /dev/watchdog0 ] || sleep 290'
+# Also runs at a normal shutdown.
+ExecStop=/bin/rm -f /var/lib/t3os/watchdog-try
 
 [Install]
-WantedBy=sysinit.target
+WantedBy=multi-user.target

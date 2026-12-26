@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stderr, redirect_stdout
@@ -370,6 +371,50 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertIn("--property=ExitType=cgroup", app[:app.index("--")])
         self.assertNotIn("--property=ExitType=cgroup", own)
 
+    def test_a_screen_waits_for_its_session_and_for_no_other(self):
+        space, spaces, killed, shell = self.space, self.space.SPACES, set(), self.by_key / "login"
+        space.x_runs = lambda n: n not in killed
+        server = space.Server(space.SOCK, space.Session)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        def start(key=""):
+            conn = space.connect()
+            self.addCleanup(conn.close)
+            return space.request(conn, {"op": "create", "key": key})["n"], conn
+
+        def end(conn, live, waiting):
+            conn.close()
+            deadline = time.monotonic() + 10
+            while (set(spaces.live), set(spaces.waiting)) != (live, waiting):
+                self.assertLess(time.monotonic(), deadline, (spaces.live, spaces.waiting))
+                time.sleep(0.01)
+
+        (login, first), (_, second) = start("login"), start()
+        end(second, {login}, set())  # no session can ask for this one
+        twin, second = start("login")  # two agents with one session
+        end(first, {login, twin}, {login})
+        self.assertEqual(shell.read_text(), f":{100 + twin}\n")
+        self.assertEqual((self.by_key / f"login.{login}").read_text(), f":{100 + login}\n")  # for daemon() after a crash
+        other, third = start("other")
+        again, first = start("login")
+        self.assertEqual((again, len({login, twin, other})), (login, 3))
+        self.assertEqual(shell.read_text(), f":{100 + login}\n")
+        end(first, {login, twin, other}, {login})
+        # The end of the wait stops what has this DISPLAY, so new shell commands do not get it.
+        self.assertFalse(shell.exists())
+        killed.add(login)
+        new, first = start("login")
+        self.assertNotIn(new, (login, twin, other))
+        space.KEEP_MAX = 1
+        end(second, {new, twin, other}, {twin})  # the dead one closed too
+        end(third, {new, other}, {other})  # the oldest goes first
+        end(first, {new}, {new})
+        space.KEEP = 0
+        end(start("login")[1], set(), set())
+        self.assertEqual(list(self.by_key.iterdir()), [])
+
     def test_a_number_that_something_else_uses_is_not_given_out(self):
         self.mocks["on_display"].side_effect = lambda n, kept: {4242: "7"} if n == 2 else {}
         with socket.create_server(("127.0.0.1", 0)) as program:
@@ -423,13 +468,14 @@ class SpaceDaemonTests(unittest.TestCase):
         self.by_key.mkdir()
         (self.by_key / "cut").touch()  # the power went before the text was on the disk
         (self.by_key / "session").write_text(":103\n")
+        (self.by_key / "waiting.4").write_text(":104\n")
         chrome = self.home / ".cache/t3os/spaces/3/chrome"
         chrome.mkdir(parents=True)
         with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
             self.space.daemon()
         server.return_value.__enter__.return_value.serve_forever.assert_called_once()
         # Not :101 to :140, because tests that run under xvfb-run use those too.
-        self.mocks["sweep"].assert_called_once_with(3, "session")
+        self.assertCountEqual(self.mocks["sweep"].call_args_list, [mock.call(3, "session"), mock.call(4, "waiting")])
         self.assertEqual(list(self.by_key.iterdir()), [])
         self.assertFalse(chrome.exists())
 

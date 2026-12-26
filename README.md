@@ -178,6 +178,19 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   [fix](https://git.kernel.org/pub/scm/linux/kernel/git/next/linux-next.git/commit/?id=c7d0d7e84aacfff260a0a92c9b2c0b792316ab6d)
   is not in any release. An update does not help yet.
 
+### The PC restarts again and again, a few seconds after Linux starts
+
+- **You see:** this on 0.0.6 or older, also in rescue mode. We know it from a Lenovo IdeaPad
+  S145 (AMD Ryzen 5 3500U). Its hardware watchdog, which restarts a PC that hangs, is broken.
+- **Check:** connect a screen and a keyboard. After a failed start, the GRUB menu stays for 30
+  seconds. Press `e`, add a space and `module_blacklist=sp5100_tco,iTCO_wdt` to the end of the
+  line that starts with `linux`, and press Ctrl+X. If the PC now stays on, it is this problem.
+- **Do:** that was only for one start. Before the next restart, connect with SSH from your
+  computer, because the PC's own screen has no password login. Run
+  `sudo systemctl disable hw-watchdog-load.service`. Setup also restarts the PC at its end.
+- **Open:** newer releases stop by themselves after one bad start. We do not know yet why this
+  watchdog fails.
+
 ### NVIDIA graphics cards have no driver
 
 - **You see:** programs cannot use the card. After you install the driver,
