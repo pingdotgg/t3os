@@ -65,8 +65,8 @@ install_rust() (
   curl -fsSL -o "$rust/new/list" https://static.rust-lang.org/dist/channel-rust-stable.toml || ok=
   for part in rustc rust-std cargo; do
     [[ -n $ok ]] || break
-    { read -r url && read -r hash; } < <(
-      sed -n "/^\[pkg\.$part\.target\.$target\]\$/,/^xz_hash/s/^xz_[a-z]* = \"\(.*\)\"/\1/p" "$rust/new/list") &&
+    read -r url hash < <(awk -F '"' -v part="[pkg.$part.target.$target]" '/^\[/ { found = $0 == part }
+      found && /^xz_url / { url = $2 } found && /^xz_hash / { hash = $2 } END { print url, hash }' "$rust/new/list") &&
       curl -fsSL -o "$rust/new/$part" "$url" && sha256sum --quiet -c <<<"$hash  $rust/new/$part" &&
       tar -xJf "$rust/new/$part" --no-same-owner --strip-components=2 -C "$rust" || ok=
   done

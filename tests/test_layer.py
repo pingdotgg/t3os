@@ -275,7 +275,7 @@ class LayerTests(unittest.TestCase):
             digest = hashlib.sha256((site / f"{folder.name}.tar.xz").read_bytes()).hexdigest()
             for name, xz_hash in ((target, digest), (f"{target}asan", "0" * 64)):
                 channel += (f'[pkg.{part}.target.{name}]\navailable = true\nurl = "{url}.gz"\nhash = "{"1" * 64}"\n'
-                            f'xz_url = "{url}.xz"\nxz_hash = "{xz_hash}"\n\n')
+                            f'xz_hash = "{xz_hash}"\nxz_size = "5"\nxz_url = "{url}.xz"\n\n')
         (site / "channel-rust-stable.toml").write_text(channel)
         packages = (STICK / "root/usr/local/lib/t3os/packages.sh").read_text()
         script = f"""set -euo pipefail; umask 077
@@ -284,11 +284,12 @@ curl() {{
   case $4 in */"$PART"-*) case $HOW in cut) kill -9 0 ;; blocked) return 6 ;; damaged) set -- 1 2 "$3" /rustc-1.2.3-{target}.tar.xz ;; esac ;; esac
   cp "{site}/${{4##*/}}" "$3"
 }}
+ln() {{ [[ $HOW != unlinked || "$*" != *"/$PART "* ]] && command ln "$@"; }}
 tar() {{ command tar "$@" && [[ $HOW != full || "$*" != *"/$PART "* ]]; }}
 install_rust || echo failed
 """
         for part, how in (("channel", "blocked"), ("rust-std", "blocked"), ("cargo", "blocked"), ("rust-std", "cut"),
-                          ("cargo", "cut"), ("cargo", "full"), ("rust-std", "damaged"), ("none", "")):
+                          ("cargo", "cut"), ("cargo", "full"), ("rust-std", "damaged"), ("cargo", "unlinked"), ("none", "")):
             with self.subTest(part=part, how=how):
                 for name in ("bin", "lib", "share/man"):
                     (local / name).mkdir(parents=True, exist_ok=True)
@@ -305,6 +306,7 @@ install_rust || echo failed
                     self.assertEqual(subprocess.check_output([local / "bin/cargo"], text=True), "cargo\n")
                 else:
                     self.assertEqual(links, [])
+                    self.assertEqual([path for path in (local / "share/man").rglob("*") if path.is_symlink()], [])
                     self.assertEqual(result.stdout.split()[-1:], [] if how == "cut" else ["failed"], result.stderr)
                     self.assertEqual((local / "lib/rust").exists(), how == "cut")
 
