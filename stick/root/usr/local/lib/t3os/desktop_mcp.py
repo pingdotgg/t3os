@@ -382,12 +382,18 @@ def type_with_spare_keys(text: str) -> None:
 def type_text(text: str) -> str:
     """Type text into the window that has focus."""
     with type_lock:
-        # A session that ends in the middle of a text does not free the spare keys. On a
-        # private screen that is fine, but a shared screen would never get them back.
-        if text.isascii() or SHARED_DISPLAY:
-            type_keys(text)
-        else:
-            type_with_spare_keys(text)
+        # xdotool types a newline as Linefeed, which GTK ignores. Type Return instead.
+        for line_no, line in enumerate(text.split("\n")):
+            if line_no:
+                run("xdotool", "key", "--", "Return")
+            if not line:
+                continue
+            # A session that ends in the middle of a text does not free the spare keys. On a
+            # private screen that is fine, but a shared screen would never get them back.
+            if line.isascii() or SHARED_DISPLAY:
+                type_keys(line)
+            else:
+                type_with_spare_keys(line)
     return told()
 
 
