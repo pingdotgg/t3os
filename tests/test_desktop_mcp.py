@@ -111,6 +111,21 @@ class DesktopMcpTests(unittest.TestCase):
             server.type_text("\u00e9")
         self.assertEqual([c[0] for c in calls], ["xdotool"])
 
+    def test_a_line_break_types_a_return_key(self):
+        server = load_server()
+        server.SHARED_DISPLAY = None
+        calls = []
+        with mock.patch.object(server, "run", lambda *args, **kw: calls.append(args) or b""):
+            server.type_text("first\nsecond\n\nfourth")
+        self.assertEqual(calls, [
+            ("xdotool", "type", "--delay", "12", "--", "first"),
+            ("xdotool", "key", "--", "Return"),
+            ("xdotool", "type", "--delay", "12", "--", "second"),
+            ("xdotool", "key", "--", "Return"),
+            ("xdotool", "key", "--", "Return"),
+            ("xdotool", "type", "--delay", "12", "--", "fourth"),
+        ])
+
     def test_key_reports_a_name_xdotool_ignored_even_when_it_exits_zero(self):
         server = load_server()
         server.SHARED_DISPLAY = ":101"
