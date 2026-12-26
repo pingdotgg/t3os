@@ -185,8 +185,9 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
 - **Check:** connect a screen and a keyboard. After a failed start, the GRUB menu stays for 30
   seconds. Press `e`, add a space and `module_blacklist=sp5100_tco,iTCO_wdt` to the end of the
   line that starts with `linux`, and press Ctrl+X. If the PC now stays on, it is this problem.
-- **Do:** that was only for one start. Run `sudo systemctl disable hw-watchdog-load.service`
-  before the next restart. Setup also restarts the PC at its end.
+- **Do:** that was only for one start. Before the next restart, connect with SSH from your
+  computer, because the PC's own screen has no password login. Run
+  `sudo systemctl disable hw-watchdog-load.service`. Setup also restarts the PC at its end.
 - **Open:** newer releases stop by themselves after one bad start. We do not know yet why this
   watchdog fails.
 
