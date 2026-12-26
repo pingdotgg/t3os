@@ -357,23 +357,26 @@ class SpaceDaemonTests(unittest.TestCase):
         (login, first), (_, second) = start("login"), start()
         end(second, {login}, set())  # no session can ask for this one
         end(first, {login}, {login})
-        self.assertEqual((self.by_key / "login").read_text(), f":{100 + login}\n")  # for shell commands
+        # The end of the wait stops what has this DISPLAY, so new shell commands do not get it.
+        self.assertFalse((self.by_key / "login").exists())
         other, second = start("other")
         self.assertNotEqual(other, login)
         again, first = start("login")
         self.assertEqual(again, login)
+        self.assertEqual((self.by_key / "login").read_text(), f":{100 + login}\n")
         twin, third = start("login")  # two agents with one session
         self.assertNotIn(twin, (login, other))
         killed.add(twin)
         end(third, {login, other}, set())
         end(second, {login, other}, {other})
         space.KEEP_MAX = 1
+        self.assertEqual(list(self.by_key.iterdir()), [self.by_key / f"other.{other}"])  # the twin was newer
         end(first, {login}, {login})  # the oldest goes first
-        self.assertEqual(list(self.by_key.iterdir()), [])  # the twin's screen was newer
         _, first = start("login")
         self.assertEqual((self.by_key / "login").read_text(), f":{100 + login}\n")
         space.KEEP = 0
         end(first, set(), set())
+        self.assertEqual(list(self.by_key.iterdir()), [])
 
     def test_a_number_that_something_else_uses_is_not_given_out(self):
         self.mocks["on_display"].side_effect = lambda n, kept: {4242: "7"} if n == 2 else {}
@@ -428,13 +431,14 @@ class SpaceDaemonTests(unittest.TestCase):
         self.by_key.mkdir()
         (self.by_key / "cut").touch()  # the power went before the text was on the disk
         (self.by_key / "session").write_text(":103\n")
+        (self.by_key / "waiting.4").write_text(":104\n")
         chrome = self.home / ".cache/t3os/spaces/3/chrome"
         chrome.mkdir(parents=True)
         with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
             self.space.daemon()
         server.return_value.__enter__.return_value.serve_forever.assert_called_once()
         # Not :101 to :140, because tests that run under xvfb-run use those too.
-        self.mocks["sweep"].assert_called_once_with(3, "session")
+        self.assertCountEqual(self.mocks["sweep"].call_args_list, [mock.call(3, "session"), mock.call(4, "waiting")])
         self.assertEqual(list(self.by_key.iterdir()), [])
         self.assertFalse(chrome.exists())
 

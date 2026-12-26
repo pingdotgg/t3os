@@ -139,8 +139,8 @@ can use at most 6 GB of memory and 1 GB of swap for each screen.
 - The main screen is `:99`, on VNC port 5999. Screen N is `:100+N`, on VNC port
   5910+N. `tailscale serve` shares the ports on your tailnet.
 - T3 Code ends an agent after **Stop**, and 2 to 8 minutes after its last answer. The
-  next message starts it again, and it gets the same screen back. At most 5 screens
-  wait like this. With more, the oldest one closes early.
+  next message starts it again, and its first desktop action gives it the same screen
+  back. At most 5 screens wait like this. With more, the oldest one closes early.
 - `t3os-spaced` keeps a silent viewer on each screen. With no viewer, Xvnc shows one
   frame a second, and apps that wait for each frame look frozen.
 

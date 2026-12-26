@@ -13,7 +13,8 @@ at once.
 
 A create request can carry the agent session's key. The daemon then writes
 the space's display to by-key/<key>, and agent-shell.sh reads it, so the
-session's shell commands use its screen.
+session's shell commands use its screen. While the space waits for its session,
+the file is by-key/<key>.<N>, which agent-shell.sh does not read.
 
   t3os-space daemon      run the daemon (the user service does this)
   t3os-space list        live spaces: N, display, VNC port, label
@@ -378,7 +379,13 @@ class Spaces:
         minutes with nothing to do, and the next message starts it again with the same key.
         So wait for that before the screen goes."""
         if n in self.keys and listens(n):
+            path = f"{BY_KEY}/{self.keys[n]}"
             with self.lock:
+                # Until the session takes the screen back, its new shell commands must not get
+                # this DISPLAY. The end of the wait stops everything that has it.
+                with contextlib.suppress(FileNotFoundError), open(path) as f:
+                    if f.read() == f"{display(n)}\n":
+                        os.replace(path, f"{path}.{n}")
                 wait = self.waiting[n] = threading.Event()
                 for oldest in list(self.waiting.values())[:-KEEP_MAX]:
                     oldest.set()
@@ -387,6 +394,8 @@ class Spaces:
                 if self.waiting.get(n) is not wait:
                     return  # the session has it again
                 del self.waiting[n]
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(f"{path}.{n}")
         self.destroy(n)
 
     def take_back(self, key: str) -> int | None:
@@ -395,9 +404,9 @@ class Spaces:
             n = next((n for n, owner in reversed(list(self.keys.items())) if owner == key), None)
             if n not in self.waiting or not listens(n):
                 return None
-            # The file is gone if the session had a newer screen that closed.
-            with contextlib.suppress(FileExistsError), open(f"{BY_KEY}/{key}", "x") as f:
+            with open(f"{BY_KEY}/{key}.{n}", "w") as f:
                 f.write(display(n) + "\n")
+            os.replace(f.name, f"{BY_KEY}/{key}")
             self.waiting.pop(n).set()  # last, so the screen still closes if the disk is full
             return n
 
@@ -459,7 +468,7 @@ def daemon() -> None:
         with open(path) as f:
             old = re.fullmatch(r":1(\d\d)", f.read().strip())
         if old:  # a power cut can leave an empty file
-            sweep(int(old[1]), os.path.basename(path))
+            sweep(int(old[1]), os.path.basename(path).partition(".")[0])
         os.remove(path)
     subprocess.run(["systemctl", "--user", "stop", "t3os-space-*.slice"], capture_output=True)
     shutil.rmtree(f"{HOME}/.cache/t3os/spaces", ignore_errors=True)  # their Chrome profiles
