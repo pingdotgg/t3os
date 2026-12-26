@@ -295,8 +295,10 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
 
 ### The doctor prints warnings on a healthy PC
 
-A `WARN` for `sandbox.harness` is normal. Claude Code and Codex ask for permission when you
-start them over SSH. In T3 Code you choose this for each thread. Look at all other lines.
+A `WARN` for `sandbox.harness` about permission prompts is normal. Claude Code and Codex ask
+for permission when you start them over SSH. In T3 Code you choose this for each thread.
+If the warning names `~/.claude/settings.json`, check that the file is readable and contains
+a JSON object. Look at all other lines too.
 
 ### Use Linux 7.0 instead of 7.3
 
