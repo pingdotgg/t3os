@@ -99,6 +99,7 @@ class DesktopMcpTests(unittest.TestCase):
                 (settings.replace("default_", "# default_"), doctor.FAIL, "Codex asks", 1),
                 (settings + "enabled = false\n", doctor.FAIL, "disabled in Codex", 1),
                 (settings + "enabled = \n", doctor.FAIL, "Codex must start", 1),
+                (settings + settings, doctor.FAIL, "Codex must start", 1),
                 (settings.replace(f'["{script}"]', "[1]"), doctor.FAIL, "Codex must start", 1),
                 (settings.replace(f'["{script}"]', f'"{script}"'), doctor.FAIL, "Codex must start", 1),
                 (settings.replace("/usr/bin/", "/gone/"), doctor.FAIL, "does not start in Codex: gone", 2),

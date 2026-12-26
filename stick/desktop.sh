@@ -113,7 +113,7 @@ if found := re.search(r"^\[mcp_servers\.desktop\][ \t]*(#.*)?\n", s, re.M):
 else:
     s = s.rstrip("\n") + "\n\n" + head + 'command = "/usr/bin/python3"\n' \
         'args = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'
-s = re.sub(r'^command = "/opt/t3os/desktop-mcp/bin/python"', 'command = "/usr/bin/python3"', s, flags=re.M)
+s = re.sub(r'^([ \t]*)command = "/opt/t3os/desktop-mcp/bin/python"', r'\1command = "/usr/bin/python3"', s, flags=re.M)
 if "default_tools_approval_mode" not in s.split(head, 1)[1].split("\n[", 1)[0]:
     s = s.replace(head, head + 'default_tools_approval_mode = "approve"\n', 1)
 p.write_text(s)
