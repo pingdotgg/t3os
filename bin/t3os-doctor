@@ -782,14 +782,15 @@ def screen_desktop_mcp(box: Box) -> Result:
         import tomllib
         try:
             server = tomllib.loads(codex.group(1))
-        except ValueError:
-            server = {}
-        codex_command = [server.get("command", "")] + server.get("args", [])
+            codex_command = [server.get("command", ""), *server.get("args", [])]
+            line = " ".join(codex_command)
+        except (TypeError, ValueError):  # Codex cannot read it either
+            server, codex_command, line = {}, [], ""
         if server.get("enabled") is False:
             problems.append("disabled in Codex")
         elif codex_command != command:  # Claude Code's command ran already
             # Run no other program that the settings name, only a Python with the t3os script.
-            if re.fullmatch(r"(/\S+/)?python[\d.]*( -u)? /usr/local/lib/t3os/desktop_mcp\.py", " ".join(codex_command)):
+            if re.fullmatch(r"(/\S+/)?python[\d.]*( -u)? /usr/local/lib/t3os/desktop_mcp\.py", line):
                 tools, error = mcp_tools(codex_command, box.env)
                 if "screenshot" not in tools:
                     problems.append("the desktop server does not start in Codex: " + (error or "no screenshot tool"))
