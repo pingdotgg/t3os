@@ -77,7 +77,7 @@ copy_files() {
   echo '*    soft nofile 65536' >"$to/etc/security/limits.d/90-t3os.conf"
   # In its own file too, because desktop.sh replaces AGENTS.md.
   tee "$to/etc/t3os/container.md" >>"$to/etc/t3os/AGENTS.md" <<'EOF'
-- This box is an LXC container. Its kernel, `sysctl` settings, disk, clock and network belong to the host. If one of them is in the way, tell your user what to change on the host. In an update of t3os, leave out files that are missing here.
+- This box is an LXC container. Its kernel, `sysctl` settings, disk, clock and network belong to the host. If one of them is in the way, tell your user what to change on the host. Other containers use its memory and CPU too, and `free -h` does not show that. In an update of t3os, install new files, but not those for the kernel, disk, clock, sleep or network hardware. Leave out files that the old release has and this box does not.
 EOF
 }
 

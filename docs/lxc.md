@@ -7,6 +7,14 @@ A container shares the kernel of its host. So it starts faster and uses less mem
 machine, but the wall between the agents and the host is thinner. Agents get `sudo` in the
 container. Never use a privileged one. Read [Security](security.md) first.
 
+**With one container for each person,** each has their own files, users, packages and ports. But they
+share one computer:
+
+- Use this only with people who trust each other. The firewall lets private networks in, so the
+  containers can reach each other's dev servers.
+- One container can use up the memory or the disk pool of the host, and that stops the others too.
+- A crash of the host's kernel stops all of them.
+
 ## Install
 
 1. Make a new container with nesting on. On the Proxmox host, with your own ID, storage, bridge
@@ -16,15 +24,22 @@ container. Never use a privileged one. Read [Security](security.md) first.
    pveam update && pveam available --section system | grep ubuntu-26.04
    pveam download local <the name that it printed>
    pct create 121 local:vztmpl/<the name that it printed> --hostname t3os-lxc --ostype ubuntu \
-     --unprivileged 1 --features nesting=1 --cores 8 --memory 16384 --swap 8192 \
+     --unprivileged 1 --features nesting=1 --memory <MB> --swap 8192 \
      --rootfs local-lvm:150 --net0 name=eth0,bridge=vmbr0,ip=dhcp --dev0 /dev/net/tun \
      --ssh-public-keys <file with your public key>
    pct start 121
    ```
 
-2. Unpack the t3os files in the container, and run the script:
+   Without `--cores`, the container can use every CPU thread that is free, and busy containers share
+   them. `--memory` is a ceiling and not a reservation, so all the ceilings together can be more than
+   the host has. Proxmox needs a number (its default is 512 MB). Keep it some GB below the memory of
+   the host, so one container alone cannot use up everything.
+
+2. Get the t3os files of a release that has `stick/lxc.sh`, unpack them in the container, and run
+   the script:
 
    ```sh
+   wget https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz
    pct push 121 t3os.tar.gz /root/t3os.tar.gz
    pct exec 121 -- bash -c 'mkdir -p /root/t3os && tar xzf /root/t3os.tar.gz --strip-components=1 -C /root/t3os && /root/t3os/stick/lxc.sh'
    pct reboot 121
@@ -34,6 +49,7 @@ container. Never use a privileged one. Read [Security](security.md) first.
    `pct exec 121 -- journalctl -fu t3os-firstboot`.
 4. Go on with [step 5](setup-by-hand.md#5-connect) of the guide. The container has its own SSH host
    key, so use its address, and leave out `find.sh`, `wait.sh` and the `UserKnownHostsFile` line.
+   The user is `agent`. For Tailscale, run `sudo tailscale up --operator=$USER` in the container.
 
 The settings are at the top of [`stick/lxc.sh`](../stick/lxc.sh).
 
@@ -43,7 +59,8 @@ The settings are at the top of [`stick/lxc.sh`](../stick/lxc.sh).
 |---|---|
 | Disk, swap, snapshots, backups | The host's. There is one volume, so a full `/home` can stop T3 Code |
 | Kernel, crash restart, clock, CPU speed, network repair | The host's |
-| Agent screens, tools, agents, `sudo`, SSH, updates | The same |
+| Agent screens, tools, agents, `sudo`, SSH | The same |
+| Updates of t3os | The same steps, without the files of the host. Not tested yet |
 
 ## What the host may have to change
 

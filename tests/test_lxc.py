@@ -134,6 +134,17 @@ container=$1
         self.assertIn('echo "T3OS_CONTAINER=1"', LXC.read_text())
 
 
+class ReportTests(unittest.TestCase):
+    def test_a_report_says_that_the_box_is_a_container(self):
+        loader = importlib.machinery.SourceFileLoader("t3os_lxc", str(ROOT / "usr/local/bin/t3os"))
+        t3os = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(t3os)
+        for container, name in (("", "Acme Box"), ("1", "LXC container on Acme Box")):
+            found = {"/etc/t3os/settings": container, "/sys/class/dmi/id/sys_vendor": "Acme", "/sys/class/dmi/id/product_name": "Box"}
+            with mock.patch.object(t3os, "first_line", side_effect=lambda path, pattern="": found[path]):
+                self.assertEqual(t3os.hardware(), name)
+
+
 class DoctorTests(unittest.TestCase):
     def test_a_container_is_not_blamed_for_its_host(self):
         loader = importlib.machinery.SourceFileLoader("t3os_doctor_lxc", str(REPO / "bin/t3os-doctor"))

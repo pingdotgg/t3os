@@ -214,7 +214,8 @@ def hardware() -> str:
     dmi = "/sys/class/dmi/id/"
     vendor, model = first_line(dmi + "sys_vendor"), first_line(dmi + "product_name")
     name = model if model.lower().startswith(vendor.lower()) else f"{vendor} {model}"
-    return re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9 ._()+,-]", "", name).strip()[:80] or "unknown"
+    name = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9 ._()+,-]", "", name).strip()[:80] or "unknown"
+    return f"LXC container on {name}" if first_line("/etc/t3os/settings", "^T3OS_CONTAINER=(1)$") else name
 
 
 def test_note() -> str:
