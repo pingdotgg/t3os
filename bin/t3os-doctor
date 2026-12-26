@@ -171,6 +171,23 @@ def t3_home(service_env: List[str], home: Path) -> Path:
     return next((Path(var[12:]) for var in service_env if var.startswith("T3CODE_HOME=/")), home / ".t3")
 
 
+def claude_settings(home: Path) -> Tuple[Optional[dict], str]:
+    try:
+        text = (home / ".claude/settings.json").read_text(encoding="utf-8-sig")
+        if not text.strip():  # Claude Code also accepts an empty file
+            return None, ""
+        settings = json.loads(text)
+    except FileNotFoundError:
+        return None, ""
+    except OSError:
+        return None, "cannot read ~/.claude/settings.json"
+    except ValueError:
+        return None, "cannot parse ~/.claude/settings.json"
+    if not isinstance(settings, dict):
+        return None, "expected a JSON object in ~/.claude/settings.json"
+    return settings, ""
+
+
 class Box:
     """What every check needs to know about the box it runs on."""
 
@@ -189,10 +206,7 @@ class Box:
         _, pid, _ = run(["systemctl", "--user", "show", "t3code.service", "-p", "MainPID", "--value"], env=self.env)
         self.t3_env = read(f"/proc/{pid.strip()}/environ").split("\0") if pid.strip().isdigit() else []
         self.t3 = t3_home(self.t3_env, self.home)
-        try:
-            self.claude = json.loads(read(self.home / ".claude/settings.json", "null"))
-        except ValueError:
-            self.claude = None
+        self.claude, self.claude_error = claude_settings(self.home)
         if self.linux:
             self.laptop = any(Path("/sys/class/power_supply").glob("BAT*"))
         else:
@@ -437,7 +451,10 @@ def sandbox_kvm(box: Box) -> Result:
 @check("sandbox", "harness")
 def sandbox_harness(box: Box) -> Result:
     parts, status = [], OK
-    if box.claude is not None:
+    if box.claude_error:
+        parts.append(box.claude_error)
+        status = WARN
+    elif box.claude is not None:
         mode = (box.claude.get("permissions") or {}).get("defaultMode") or "default"
         parts.append(f"claude {mode}")
         status = status if mode == "bypassPermissions" else WARN
@@ -514,7 +531,7 @@ def shell_login(box: Box) -> Result:
 @check("shell", "claude")
 def shell_claude(box: Box) -> Result:
     if box.claude is None:
-        return SKIP, "no ~/.claude/settings.json"
+        return SKIP, box.claude_error or "no Claude settings"
     shell = (box.claude.get("env") or {}).get("CLAUDE_CODE_SHELL") or box.user.pw_shell
     rc, out, _ = run([shell, "-c", "echo ${BASH_VERSINFO[0]}"], timeout=5)
     if rc == 0 and out.strip().isdigit() and int(out) >= 4:

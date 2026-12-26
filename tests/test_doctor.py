@@ -65,6 +65,32 @@ class OrphanTests(unittest.TestCase):
 
 
 class ShellTests(unittest.TestCase):
+    def test_broken_claude_settings_are_visible_even_with_working_codex(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HOME=tmp), \
+                mock.patch.object(doctor, "run", return_value=(0, "", "")):
+            codex = Path(tmp, ".codex/config.toml")
+            codex.parent.mkdir()
+            codex.write_text('sandbox_mode = "danger-full-access"\napproval_policy = "never"\n')
+            settings = Path(tmp, ".claude/settings.json")
+            settings.parent.mkdir()
+            self.assertEqual(doctor.sandbox_harness(doctor.Box())[0], doctor.OK)
+            settings.write_text("  \n")
+            self.assertEqual(doctor.sandbox_harness(doctor.Box())[0], doctor.OK)
+
+            def check_problem(reason):
+                box = doctor.Box()
+                self.assertEqual(doctor.sandbox_harness(box),
+                                 (doctor.WARN, reason + ", codex danger-full-access/never"))
+                self.assertEqual(doctor.shell_claude(box), (doctor.SKIP, reason))
+
+            settings.write_text('{"env":')
+            check_problem("cannot parse ~/.claude/settings.json")
+            settings.write_text("[]")
+            check_problem("expected a JSON object in ~/.claude/settings.json")
+            settings.unlink()
+            settings.mkdir()  # unreadable as a file even when running tests as root
+            check_problem("cannot read ~/.claude/settings.json")
+
     def test_node_on_the_path_can_fail_to_start(self):
         with tempfile.TemporaryDirectory() as tmp:
             box = object.__new__(doctor.Box)
