@@ -379,10 +379,10 @@ class Spaces:
             n = next((n for n, owner in reversed(list(self.keys.items())) if owner == key), None)
             if n not in self.waiting or not listens(n):
                 return None
-            self.waiting.pop(n).set()
             # The file is gone if the session had a newer screen that closed.
             with contextlib.suppress(FileExistsError), open(f"{BY_KEY}/{key}", "x") as f:
                 f.write(display(n) + "\n")
+            self.waiting.pop(n).set()  # last, so the screen still closes if the disk is full
             return n
 
 
