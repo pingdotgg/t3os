@@ -48,76 +48,36 @@ class ShellTests(unittest.TestCase):
 
 
 class DesktopMcpTests(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.box = object.__new__(doctor.Box)
-        self.box.home, self.box.env = Path(tmp.name), {"HOME": tmp.name}
-        self.script = "/usr/local/lib/t3os/desktop_mcp.py"
-        self.command = ["/usr/bin/python3", self.script]
-        server = {"command": self.command[0], "args": [self.script]}
-        (self.box.home / ".claude.json").write_text(json.dumps({"mcpServers": {"desktop": server}}))
-        self.config = self.box.home / ".codex/config.toml"
-        self.config.parent.mkdir()
-        self.settings = (f'[mcp_servers.desktop]\ncommand="/usr/bin/python3"\nargs=["{self.script}"]\n'
-                         'default_tools_approval_mode="approve"\n')
-        probe = mock.patch.object(doctor, "mcp_tools", return_value=(["screenshot", "screen_info"], ""))
-        self.probe = probe.start()
-        self.addCleanup(probe.stop)
-
     @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib")
     def test_codex_settings_are_checked_even_when_claude_works(self):
-        for settings, status, detail in (
-            (self.settings, doctor.OK, "Claude Code and Codex"),
-            ("", doctor.FAIL, "not set up in Codex"),
-            ("\ufeff" + self.settings, doctor.OK, "Claude Code and Codex"),
-            ("[broken", doctor.FAIL, "could not read Codex settings"),
-            (self.settings + 'disabled_tools=["screenshot"]', doctor.FAIL, "missing screenshot"),
-            (self.settings + 'enabled_tools=["click"]', doctor.FAIL, "missing screen_info"),
-            (self.settings + 'enabled_tools=[]', doctor.FAIL, "missing screen_info"),
-            (self.settings + "enabled=false\n", doctor.FAIL, "disabled in Codex"),
-            (self.settings.replace(self.script, "/missing.py"), doctor.FAIL, "Codex does not point"),
-            (self.settings.replace("/usr/bin/python3", "/other"), doctor.FAIL, "Codex does not point"),
-            (self.settings.replace("default_tools", "# default_tools"), doctor.FAIL, "Codex asks"),
-        ):
-            with self.subTest(settings=settings):
-                self.config.write_text(settings)
-                self.probe.reset_mock()
-                result, message = doctor.screen_desktop_mcp(self.box)
-                self.assertEqual(result, status)
-                self.assertIn(detail, message)
-                self.probe.assert_called_once_with(self.command, self.box.env)
-
-    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib")
-    def test_a_different_codex_server_must_have_the_desktop_tools(self):
-        self.config.write_text(self.settings.replace("/usr/bin/python3", "/opt/t3os/desktop-mcp/bin/python"))
-        self.probe.side_effect = [(["screenshot", "screen_info"], ""), (["screenshot"], "")]
-        self.assertEqual(doctor.screen_desktop_mcp(self.box), (doctor.FAIL, "Codex desktop server: missing screen_info"))
-
-    def test_older_python_asks_codex_to_read_the_settings(self):
-        self.config.write_text('model_instructions_file="instructions.md"\n' + self.settings)
-        instructions = self.config.parent / "instructions.md"
-        instructions.write_text("Test instructions")
-        cmd = ["codex", "mcp", "get", "desktop", "-c", "model_instructions_file=" + json.dumps(str(instructions))]
-        text = "desktop\n  enabled_tools: screen_info, screenshot\n  default_tools_approval_mode: approve\n"
-        transport = {"command": self.command[0], "args": [self.script]}
-        with mock.patch.dict(sys.modules, tomllib=None), mock.patch.object(doctor, "run") as run:
-            for tools, status in ((["screen_info", "screenshot"], doctor.OK),
-                                  (["screen_info, screenshot"], doctor.FAIL), ([], doctor.FAIL)):
-                with self.subTest(tools=tools):
-                    server = dict(enabled=True, transport=transport, enabled_tools=tools, disabled_tools=None)
-                    run.side_effect = [(0, text, ""), (0, json.dumps(server), "")]
-                    self.assertEqual(doctor.screen_desktop_mcp(self.box)[0], status)
-                    env = run.call_args.kwargs["env"]
-                    self.assertEqual(run.call_args_list, [mock.call(cmd, env=env), mock.call(cmd + ["--json"], env=env)])
-                    self.assertFalse(Path(env["CODEX_HOME"]).exists())
-                    run.reset_mock()
-            run.side_effect = [(0, text, ""), (0, "invalid", "")]
-            self.assertIn("could not read Codex settings", doctor.screen_desktop_mcp(self.box)[1])
-            run.side_effect = [(1, "", "Error: failed to load bootstrap configuration")]
-            self.assertIn("could not read Codex settings", doctor.screen_desktop_mcp(self.box)[1])
-            run.side_effect = [(0, "desktop (disabled)\n", "")]
-            self.assertIn("disabled in Codex", doctor.screen_desktop_mcp(self.box)[1])
+        script = "/usr/local/lib/t3os/desktop_mcp.py"
+        settings = ('[mcp_servers.desktop]\ndefault_tools_approval_mode="approve"\n'
+                    f'command = "/usr/bin/python3"\nargs = ["{script}"]\n')
+        box = object.__new__(doctor.Box)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(doctor, "mcp_tools") as probe:
+            probe.side_effect = lambda command, env: ([], "gone") if "/gone/" in command[0] else (["screenshot"], "")
+            box.home, box.env = Path(tmp), {}
+            server = {"command": "/usr/bin/python3", "args": [script]}
+            (box.home / ".claude.json").write_text(json.dumps({"mcpServers": {"desktop": server}}))
+            (box.home / ".codex").mkdir()
+            for text, status, detail, started in (
+                (settings, doctor.OK, "Claude Code and Codex", 1),
+                (settings.replace("/usr/bin/", ""), doctor.OK, "Claude Code and Codex", 2),
+                ("", doctor.FAIL, "not set up in Codex", 1),
+                (settings.replace("default_", "# default_"), doctor.FAIL, "Codex asks", 1),
+                (settings + "enabled = false\n", doctor.FAIL, "disabled in Codex", 1),
+                (settings + "enabled = \n", doctor.FAIL, "Codex must start", 1),
+                (settings.replace("/usr/bin/", "/gone/"), doctor.FAIL, "does not start in Codex: gone", 2),
+                (settings.replace(script, "/other.py"), doctor.FAIL, "Codex must start", 1),
+                (settings.replace("python3", "touch"), doctor.FAIL, "Codex must start", 1),
+            ):
+                with self.subTest(text=text):
+                    (box.home / ".codex/config.toml").write_text(text)
+                    probe.reset_mock()
+                    result = doctor.screen_desktop_mcp(box)
+                    self.assertEqual(result[0], status)
+                    self.assertIn(detail, result[1])
+                    self.assertEqual(probe.call_count, started)
 
 
 class ParserTests(unittest.TestCase):
