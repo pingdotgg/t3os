@@ -27,6 +27,21 @@ class TimeTests(unittest.TestCase):
                 run.assert_called_once_with(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=3)
 
 
+class LidTests(unittest.TestCase):
+    def test_a_lid_setting_with_a_hyphen_is_named(self):
+        box = object.__new__(doctor.Box)
+        box.linux, box.laptop = True, True
+        for values, expected in (
+                (("suspend-then-hibernate", "", "hybrid-sleep"),
+                 (doctor.FAIL, "lid close does something: HandleLidSwitch=suspend-then-hibernate, "
+                               "HandleLidSwitchDocked=hybrid-sleep")),
+                (("ignore", "", "ignore"), (doctor.OK, "lid close ignored")),
+                ((None, "ignore", "ignore"), (doctor.FAIL, "lid close does something: HandleLidSwitch=unknown"))):
+            replies = [(1, "", "") if value is None else (0, f's "{value}"\n', "") for value in values]
+            with self.subTest(values=values), mock.patch.object(doctor, "run", side_effect=replies):
+                self.assertEqual(doctor.boot_lid(box), expected)
+
+
 class VncTests(unittest.TestCase):
     def test_the_managed_screen_needs_a_password_even_when_listening(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(doctor, "run") as run, \

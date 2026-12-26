@@ -277,7 +277,7 @@ def boot_lid(box: Box) -> Result:
     for prop in ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked"):
         out = run(["busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
                    "org.freedesktop.login1.Manager", prop])[1]
-        match = re.search(r'"(\w*)"', out)
+        match = re.search(r'"([\w-]*)"', out)  # such as "suspend-then-hibernate"
         value = match.group(1) if match else "unknown"
         if value == "" and prop != "HandleLidSwitch":
             continue  # empty means "same as HandleLidSwitch"
