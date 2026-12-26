@@ -148,6 +148,39 @@ class DesktopMcpTests(unittest.TestCase):
         with mock.patch.object(subprocess, "run", run):
             self.assertEqual(server.windows(), "0x40000c 2 -4 604 289 notes")
 
+    def test_a_screenshot_after_the_screen_died_comes_from_the_new_screen(self):
+        server = load_server()
+        server.SHARED_DISPLAY = None
+        alive = {"old": True}
+
+        def run(args, *, env, **_):
+            d = env["DISPLAY"]
+            if args[0] == "import":
+                if replace and d == ":101":
+                    alive["old"] = False
+                return subprocess.CompletedProcess(args, 0, d.encode())
+            return subprocess.CompletedProcess(args, 0, "_NET_CLIENT_LIST(WINDOW): window id # \n")
+
+        server.owned = lambda: True
+        server.answers = lambda path: alive["old"] or path.endswith("X102")
+        server.daemon = lambda msg, retry=True: {"n": 2, "display": ":102", "port": 5912}
+        with mock.patch.object(subprocess, "run", run):
+            for replace in (False, True):
+                with self.subTest(replace=replace):
+                    alive["old"] = True
+                    server.space.clear()
+                    server.notices.clear()
+                    server.space.update(n=1, display=":101", port=5911)
+                    image, note = server.screenshot()
+                    expected = ":102" if replace else ":101"
+                    self.assertEqual(image.data, expected.encode(), "the image matches the screen")
+                    self.assertIn(f"({expected})", note)
+                    if replace:
+                        self.assertNotIn("(:101)", note)
+                        self.assertIn("Your old screen is gone", note)
+                    else:
+                        self.assertNotIn("(:102)", note)
+
     def test_the_socket_file_of_a_killed_x_server_is_not_a_screen(self):
         server = load_server()
         with tempfile.TemporaryDirectory() as tmp:
