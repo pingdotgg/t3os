@@ -101,12 +101,16 @@ r 'bash -lc "claude mcp remove --scope user desktop >/dev/null 2>&1; claude mcp 
 # desktop calls failed. The tools only touch the session's own screen, so
 # approve them without asking.
 r 'python3 -' <<'PY'
+import re
 from pathlib import Path
 p = Path.home() / ".codex/config.toml"
 p.parent.mkdir(exist_ok=True)
 s = p.read_text() if p.exists() else ""
 head = "[mcp_servers.desktop]\n"
-if head not in s:
+# The header can have a comment after it. A second table makes the file unreadable for Codex.
+if found := re.search(r"^\[mcp_servers\.desktop\][ \t]*(#.*)?\n", s, re.M):
+    head = found.group()
+else:
     s = s.rstrip("\n") + "\n\n" + head + 'command = "/usr/bin/python3"\n' \
         'args = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'
 s = s.replace('command = "/opt/t3os/desktop-mcp/bin/python"', 'command = "/usr/bin/python3"')

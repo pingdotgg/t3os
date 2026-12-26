@@ -3,6 +3,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -358,3 +359,17 @@ tar() { :; }
                 result = subprocess.run(["bash", "-c", script, "desktop", "box"],
                                         env={"screens": screens}, text=True, capture_output=True)
                 self.assertEqual("started update" in result.stdout, screens in ("fresh", "idle"), result.stderr)
+
+    def test_codex_keeps_one_desktop_table(self):
+        writer = (STICK / "desktop.sh").read_text().split("r 'python3 -' <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        for header in ("", "[mcp_servers.desktop]\n", "[mcp_servers.desktop] # desktop\n"):
+            with self.subTest(header=header), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                config.write_text(header and header + 'command = "/usr/bin/python3"\n')
+                for _ in range(2):
+                    subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
+                text = config.read_text()
+                self.assertEqual(text.count("[mcp_servers.desktop]"), 1, text)
+                self.assertEqual(text.count('default_tools_approval_mode = "approve"'), 1, text)
+                self.assertIn(header, text)

@@ -776,7 +776,7 @@ def screen_desktop_mcp(box: Box) -> Result:
         claude = (json.loads(read(box.home / ".claude.json", "{}")).get("mcpServers") or {}).get("desktop")
     except ValueError:
         claude = None
-    codex = re.search(r"^\[mcp_servers\.desktop\]\n(.*?)(?=^\[|\Z)", read(box.home / ".codex/config.toml"),
+    codex = re.search(r"^\[mcp_servers\.desktop\][ \t]*(?:#[^\n]*)?\n(.*?)(?=^\[|\Z)", read(box.home / ".codex/config.toml"),
                       re.M | re.S)
     problems = [] if claude else ["not set up in Claude Code"]
     if not codex:
