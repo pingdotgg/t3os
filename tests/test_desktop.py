@@ -238,17 +238,18 @@ class SpaceDaemonTests(unittest.TestCase):
 
     def test_the_session_hears_if_tailscale_shares_its_screen(self):
         def run(cmd, **_):
-            if "--bg" in cmd and error:
-                raise error
+            if fails in cmd:
+                raise subprocess.CalledProcessError(1, cmd)
             return mock.Mock(stdout="{}\n")
 
         self.mocks["subprocess"].SubprocessError = subprocess.SubprocessError
         self.mocks["subprocess"].run.side_effect = run
-        for error in (None, subprocess.CalledProcessError(1, "tailscale")):  # it fails when nobody is logged in
-            with self.subTest(error=error):
+        for fails in ("nothing", "--bg", "serve"):  # "--bg" fails when nobody is logged in
+            with self.subTest(fails=fails):
+                self.space.SPACES.reached = dict.fromkeys(range(1, self.space.MAX + 1), True)  # earlier screens
                 session = mock.Mock(rfile=[b'{"op": "create"}\n'], wfile=io.BytesIO())
                 self.space.Session.handle(session)
-                self.assertEqual(json.loads(session.wfile.getvalue())["shared"], error is None)
+                self.assertEqual(json.loads(session.wfile.getvalue())["shared"], fails == "nothing")
 
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")

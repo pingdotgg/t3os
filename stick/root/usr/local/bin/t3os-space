@@ -301,6 +301,7 @@ class Spaces:
         threading.Thread(target=keep_awake, args=(port(n),), daemon=True).start()
         in_space(n, "openbox", "--config-file", "/etc/xdg/t3os/openbox-rc.xml")
         in_space(n, "/usr/local/lib/t3os/panel", "agent")
+        self.reached[n] = False  # until Tailscale says so. The last screen n can have left True.
         self.shared.add(n)
         self.share()
         if re.fullmatch(r"[A-Za-z0-9-]{1,64}", key):
@@ -360,7 +361,7 @@ class Session(socketserver.StreamRequestHandler):
                 try:
                     if req["op"] == "create" and n is None:
                         n = SPACES.create(req.get("label", "agent"), req.get("key", ""))
-                        reply = {"n": n, "display": display(n), "port": port(n), "shared": SPACES.reached.get(n, False)}
+                        reply = {"n": n, "display": display(n), "port": port(n), "shared": SPACES.reached[n]}
                     elif req["op"] == "run" and n is not None:
                         in_space(n, *req["argv"], cwd=req.get("cwd"), unit=req.get("unit"))
                         reply = {"ok": True}
