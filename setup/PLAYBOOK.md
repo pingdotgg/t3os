@@ -80,7 +80,7 @@ First check two things, because each one can stop the setup.
 
 Then start the downloads in the background:
 `~/t3os/stick/build.sh fetch`. It gets the Ubuntu ISO (2.9 GB) and the package layer of
-this release (1.2 GB). Both resume after a break, and it checks both checksums. With the
+this release (1.3 GB). Both resume after a break, and it checks both checksums. With the
 layer, the PC downloads almost no packages at its first start. If only the layer fails,
 run fetch once more. If it fails again, go on without it: the first start then takes
 longer. If a tool is missing, it names the tool and stops before the download. Install

@@ -25,9 +25,9 @@ screen_packages=(tigervnc-standalone-server tigervnc-tools tigervnc-viewer openb
   fonts-noto-core fonts-noto-mono fonts-liberation2 fonts-dejavu-core fonts-dejavu-mono mesa-utils vulkan-tools)
 
 # Build packages for Electron apps such as the T3 Code desktop app
-# (its docs/operations/development.md): Rust, libsecret headers, pkg-config.
+# (its docs/operations/development.md): libsecret headers, pkg-config. It also needs Rust,
+# see install_rust.
 electron_packages=(libsecret-1-dev pkg-config)
-rust_packages=(cargo rustc)
 
 # What Chrome and Playwright's Chromium need from Ubuntu. Only the layer uses this list.
 # First boot asks the browsers themselves, so a missing name costs only a download.
@@ -48,3 +48,28 @@ add_github_source() {
       >/etc/apt/sources.list.d/github-cli.list
   fi
 }
+
+remove_rust() {
+  find /usr/local/bin /usr/local/share/man -lname '/usr/local/lib/rust/*' -delete
+  rm -rf /usr/local/lib/rust
+}
+
+# Rust from the Rust project, because Ubuntu's build of the same version compiles slower. In
+# /usr/local, where services and sudo find it too. The links come last, cargo as the very last:
+# half of an install, also from a power cut or a full disk, must not hide Ubuntu's Rust.
+install_rust() (
+  local url=https://static.rust-lang.org/dist target=x86_64-unknown-linux-gnu rust=/usr/local/lib/rust ok=1 version part
+  umask 022
+  remove_rust
+  mkdir -p "$rust"
+  version=$(curl -fsSL "$url/channel-rust-stable.toml" |
+    sed -n '/^\[pkg\.rust\]$/,/^version/s/^version = "\([0-9.]*\) .*/\1/p') || ok=
+  for part in rustc/rustc "rust-std/rust-std-$target" cargo/cargo; do
+    [[ -z $ok ]] || curl -fsSL "$url/${part%/*}-$version-$target.tar.xz" |
+      tar -xJ --no-same-owner --strip-components=2 -C "$rust" "${part%/*}-$version-$target/${part#*/}" || ok=
+  done
+  if [[ -n $ok ]] && sync -f "$rust" && cp -rsf "$rust/share/man" /usr/local/share/ &&
+    ln -sf "$rust"/bin/rust* /usr/local/bin/ && ln -sf "$rust/bin/cargo" /usr/local/bin/; then return; fi
+  remove_rust
+  return 1
+)

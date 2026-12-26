@@ -118,7 +118,8 @@ apt-mark hold "${grub[@]}"
 # openssh-server and wpasupplicant are for the installer. It would take them from the ISO, and
 # that openssh-server does not fit the newer openssh-client here.
 "${apt[@]}" install "${base_packages[@]}" "$kernel_package" "${screen_packages[@]}" "${electron_packages[@]}" \
-  "${rust_packages[@]}" "${browser_packages[@]}" openssh-server wpasupplicant
+  "${browser_packages[@]}" openssh-server wpasupplicant
+install_rust
 curl -fsSL https://tailscale.com/install.sh | sh
 apt-mark unhold "${grub[@]}"
 # Also removes the 7.0 kernel of the ISO when there is a newer 7.0.
