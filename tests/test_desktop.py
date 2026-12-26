@@ -301,8 +301,11 @@ class SpaceDaemonTests(unittest.TestCase):
         end(second, {login, other}, {other})
         space.KEEP_MAX = 1
         end(first, {login}, {login})  # the oldest goes first
+        self.assertEqual(list(self.by_key.iterdir()), [])  # the twin's screen was newer
+        _, first = start("login")
+        self.assertEqual((self.by_key / "login").read_text(), f":{100 + login}\n")
         space.KEEP = 0
-        end(start("login")[1], set(), set())
+        end(first, set(), set())
 
     def test_a_number_that_something_else_uses_is_not_given_out(self):
         self.mocks["on_display"].side_effect = lambda n, kept: {4242: "7"} if n == 2 else {}

@@ -380,6 +380,9 @@ class Spaces:
             if n not in self.waiting or not listens(n):
                 return None
             self.waiting.pop(n).set()
+            # The file is gone if the session had a newer screen that closed.
+            with contextlib.suppress(FileExistsError), open(f"{BY_KEY}/{key}", "x") as f:
+                f.write(display(n) + "\n")
             return n
 
 
