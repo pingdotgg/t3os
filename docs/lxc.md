@@ -47,11 +47,20 @@ The settings are at the top of [`stick/lxc.sh`](../stick/lxc.sh).
 
 ## What the host may have to change
 
-The first two count for the whole host, so t3os never sets them.
+These count for the whole host, so t3os never sets them.
 
 - **Browsers say `No usable sandbox!`.** Check with `unshare -Ur true` in the container, as the
   login user. If it fails, nesting is off, or the host blocks user namespaces. On the host,
   `sysctl kernel.apparmor_restrict_unprivileged_userns` must be `0` or unknown.
 - **File watchers run out.** `t3os doctor` warns in `limits.watchers`. On the host, raise
   `fs.inotify.max_user_watches` and `fs.inotify.max_user_instances`.
-- **Docker in the container** needs `--features nesting=1,keyctl=1`.
+
+## Docker
+
+It works in the container with nesting on, and needs nothing else from the host. t3os does not
+install it. In the container, run this, and then restart it:
+
+```sh
+sudo apt-get install -y docker.io docker-compose-v2 docker-buildx
+sudo usermod -aG docker "$USER"
+```
