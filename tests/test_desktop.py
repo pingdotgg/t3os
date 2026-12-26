@@ -154,9 +154,11 @@ class SpaceDaemonTests(unittest.TestCase):
 
     def test_chrome_uses_the_open_url_profile_only_while_the_screen_is_live(self):
         script = (ROOT / "usr/local/bin/google-chrome").read_text() \
-            .replace("exec /usr/bin/google-chrome-stable", "printf '%s\\n'")
+            .replace("exec /usr/bin/google-chrome-stable", "printf '%s\\n'") \
+            .replace("/usr/local/bin/t3os-space list", f"cat '{self.home}/list'")
 
         def run(display, *args, **env):
+            (self.home / "list").write_text("".join(f"{n}\t{self.space.display(n)}\n" for n in spaces.live))
             return subprocess.check_output(
                 ["sh", "-c", script, "google-chrome", *args, "http://a/"], text=True,
                 env={"HOME": str(self.home), "DISPLAY": display, **env}).splitlines()
@@ -174,7 +176,8 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertEqual(run(first, custom), ["--start-maximized", custom, "http://a/"])
         self.assertEqual(run(first, CHROME_USER_DATA_DIR="/mine"), default)
         self.assertEqual(run(first, "--headless=new"), ["--headless=new", "http://a/"])
-        spaces.destroy(a)
+        with mock.patch.object(self.space.shutil, "rmtree"):  # the folder stays
+            spaces.destroy(a)
         self.assertEqual(run(first), default)  # xvfb-run can use the number now
 
     def test_a_new_screen_never_gets_the_files_of_an_old_one(self):
