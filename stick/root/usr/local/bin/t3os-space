@@ -4,11 +4,12 @@ own pointer, keyboard, window manager, and GPU access.
 
 The daemon (t3os-spaced.service) listens on /tmp/t3os-spaces/ctl.sock. The
 desktop MCP server of each agent session opens one connection and sends
-{"op": "create"}. The space lives as long as that connection: when the session
-ends, crashes, or is killed, the daemon destroys the space. The socket is in
-/tmp because Codex runs MCP servers in a sandbox that shares /tmp but blocks
-the systemd user bus. Everything in space N runs in t3os-space-N.slice
-(memory cap in t3os-space-.slice.d), so destroy stops it all at once.
+{"op": "create"}. When that connection ends, the daemon keeps the space for 30
+minutes, for a new connection with the same key. Then it destroys the space.
+The socket is in /tmp because Codex runs MCP servers in a sandbox that shares
+/tmp but blocks the systemd user bus. Everything in space N runs in
+t3os-space-N.slice (memory cap in t3os-space-.slice.d), so destroy stops it all
+at once.
 
 A create request can carry the agent session's key. The daemon then writes
 the space's display to by-key/<key>, and agent-shell.sh reads it, so the
@@ -47,6 +48,8 @@ TMUX = "tmux: server"  # not stopped either, because all sessions of this user a
 MAIN_PORT = 5999  # the main screen, :99
 HOME = os.path.expanduser("~")
 MAX = 40
+KEEP = 30 * 60  # seconds that a screen waits for its session to come back
+KEEP_MAX = 5  # screens that can wait at once. Each one can hold a browser
 
 
 def display(n: int) -> str:
@@ -277,6 +280,7 @@ class Spaces:
         self.lock = threading.Lock()
         self.shared: set[int] = set()  # the tailnet can reach these
         self.sharing = threading.Lock()  # of two `tailscale serve` at once, one fails
+        self.waiting: dict[int, threading.Event] = {}  # n -> ends the wait. The oldest is first
 
     def create(self, label: str, key: str = "") -> int:
         with self.lock:
@@ -353,12 +357,37 @@ class Spaces:
             self.live.pop(n, None)
             self.free[n] = None  # last in line, because a script can still have this DISPLAY
 
+    def release(self, n: int) -> None:
+        """The connection of screen n ended. T3 Code ends an agent after Stop, and after 2
+        minutes with nothing to do, and the next message starts it again with the same key.
+        So wait for that before the screen goes."""
+        if n in self.keys and listens(n):
+            with self.lock:
+                wait = self.waiting[n] = threading.Event()
+                for oldest in list(self.waiting.values())[:-KEEP_MAX]:
+                    oldest.set()
+            wait.wait(KEEP)
+            with self.lock:
+                if self.waiting.get(n) is not wait:
+                    return  # the session has it again
+                del self.waiting[n]
+        self.destroy(n)
+
+    def take_back(self, key: str) -> int | None:
+        """The newest screen of this session, if it waits and its X server still runs."""
+        with self.lock:
+            n = next((n for n, owner in reversed(list(self.keys.items())) if owner == key), None)
+            if n not in self.waiting or not listens(n):
+                return None
+            self.waiting.pop(n).set()
+            return n
+
 
 SPACES = Spaces()
 
 
 class Session(socketserver.StreamRequestHandler):
-    """One connection per agent session. Its space dies with the connection."""
+    """One connection per agent session."""
 
     def handle(self) -> None:
         n = None
@@ -367,7 +396,8 @@ class Session(socketserver.StreamRequestHandler):
                 req = json.loads(line)
                 try:
                     if req["op"] == "create" and n is None:
-                        n = SPACES.create(req.get("label", "agent"), req.get("key", ""))
+                        key = req.get("key", "")
+                        n = SPACES.take_back(key) or SPACES.create(req.get("label", "agent"), key)
                         reply = {"n": n, "display": display(n), "port": port(n)}
                     elif req["op"] == "run" and n is not None:
                         in_space(n, *req["argv"], cwd=req.get("cwd"), unit=req.get("unit"))
@@ -381,7 +411,7 @@ class Session(socketserver.StreamRequestHandler):
                 self.wfile.write((json.dumps(reply) + "\n").encode())
         finally:
             if n is not None:
-                SPACES.destroy(n)
+                SPACES.release(n)
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

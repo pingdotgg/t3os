@@ -1,5 +1,5 @@
 # Agent screens daemon: creates a private screen per agent session and deletes
-# it when the session's connection closes. See /usr/local/bin/t3os-space.
+# it 30 minutes after the session's connection closes. See /usr/local/bin/t3os-space.
 [Unit]
 Description=Agent screens daemon (t3os-space)
 Wants=t3os-wm.service

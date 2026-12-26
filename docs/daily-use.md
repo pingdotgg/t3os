@@ -33,8 +33,8 @@ Optional setup in T3 Code:
 
 ## Watch an agent
 
-An agent gets a private screen when it first needs one. It goes away when the
-session ends. There is also one main screen that is always there.
+An agent gets a private screen when it first needs one. It goes away 30
+minutes after the session ends. There is also one main screen that is always there.
 
 With Tailscale, open `vnc://t3os:5999` in a VNC viewer. A Mac has one: in Finder,
 choose **Go → Connect to Server**. Without Tailscale, run

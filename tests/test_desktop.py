@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stderr, redirect_stdout
@@ -264,6 +265,44 @@ class SpaceDaemonTests(unittest.TestCase):
         app, own = (call.args[0] for call in run.call_args_list)
         self.assertIn("--property=ExitType=cgroup", app[:app.index("--")])
         self.assertNotIn("--property=ExitType=cgroup", own)
+
+    def test_a_screen_waits_for_its_session_and_for_no_other(self):
+        space, spaces, killed = self.space, self.space.SPACES, set()
+        space.listens = lambda n: n in spaces.live and n not in killed  # its X server runs
+        server = space.Server(space.SOCK, space.Session)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        def start(key=""):
+            conn = space.connect()
+            self.addCleanup(conn.close)
+            return space.request(conn, {"op": "create", "key": key})["n"], conn
+
+        def end(conn, live, waiting):
+            conn.close()
+            deadline = time.monotonic() + 10
+            while (set(spaces.live), set(spaces.waiting)) != (live, waiting):
+                self.assertLess(time.monotonic(), deadline, (spaces.live, spaces.waiting))
+                time.sleep(0.01)
+
+        (login, first), (_, second) = start("login"), start()
+        end(second, {login}, set())  # no session can ask for this one
+        end(first, {login}, {login})
+        self.assertEqual((self.by_key / "login").read_text(), f":{100 + login}\n")  # for shell commands
+        other, second = start("other")
+        self.assertNotEqual(other, login)
+        again, first = start("login")
+        self.assertEqual(again, login)
+        twin, third = start("login")  # two agents with one session
+        self.assertNotIn(twin, (login, other))
+        killed.add(twin)
+        end(third, {login, other}, set())
+        end(second, {login, other}, {other})
+        space.KEEP_MAX = 1
+        end(first, {login}, {login})  # the oldest goes first
+        space.KEEP = 0
+        end(start("login")[1], set(), set())
 
     def test_a_number_that_something_else_uses_is_not_given_out(self):
         self.mocks["on_display"].side_effect = lambda n, kept: {4242: "7"} if n == 2 else {}
