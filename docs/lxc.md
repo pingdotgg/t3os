@@ -17,7 +17,7 @@ container. Never use a privileged one. Read [Security](security.md) first.
    pveam download local <the name that it printed>
    pct create 121 local:vztmpl/<the name that it printed> --hostname t3os-lxc --ostype ubuntu \
      --unprivileged 1 --features nesting=1 --cores 8 --memory 16384 --swap 8192 \
-     --rootfs local-lvm:150 --net0 name=eth0,bridge=vmbr0,ip=dhcp \
+     --rootfs local-lvm:150 --net0 name=eth0,bridge=vmbr0,ip=dhcp --dev0 /dev/net/tun \
      --ssh-public-keys <file with your public key>
    pct start 121
    ```
@@ -47,13 +47,11 @@ The settings are at the top of [`stick/lxc.sh`](../stick/lxc.sh).
 
 ## What the host may have to change
 
-These count for the whole host, so t3os never sets them.
+The first two count for the whole host, so t3os never sets them.
 
 - **Browsers say `No usable sandbox!`.** Check with `unshare -Ur true` in the container, as the
   login user. If it fails, nesting is off, or the host blocks user namespaces. On the host,
   `sysctl kernel.apparmor_restrict_unprivileged_userns` must be `0` or unknown.
 - **File watchers run out.** `t3os doctor` warns in `limits.watchers`. On the host, raise
   `fs.inotify.max_user_watches` and `fs.inotify.max_user_instances`.
-- **Tailscale does not start.** It needs `/dev/net/tun`:
-  `pct set 121 --dev0 /dev/net/tun`, and then restart the container.
 - **Docker in the container** needs `--features nesting=1,keyctl=1`.

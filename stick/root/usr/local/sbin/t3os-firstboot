@@ -10,7 +10,7 @@ state=/var/lib/t3os
 # T3OS_USER, T3OS_HOSTNAME, T3OS_HOSTNAME_PREFIX, T3CODE_CHANNEL, T3OS_INSTALL_PING (from build.sh).
 . /etc/t3os/settings
 user=$T3OS_USER
-# 1 in an LXC container (lxc.sh). Its disk and its kernel belong to the host.
+# 1 in an LXC container (lxc.sh). Its disk, kernel and clock belong to the host.
 container=${T3OS_CONTAINER:-0}
 current=start
 mkdir -p "$state"
@@ -87,6 +87,7 @@ name() {
 # Chrony can take a long time or fail (one PC was 7 hours fast). A failed check
 # does not stop setup.
 check_clock() {
+  ((container)) && return 0
   timeout 30 python3 /usr/local/lib/t3os/clock.py || echo "t3os: time check failed, continuing"
 }
 

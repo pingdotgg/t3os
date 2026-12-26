@@ -58,6 +58,7 @@ check_system() {
   # Agents get sudo here.
   [[ $(awk 'NR == 1 { print $2 }' /proc/self/uid_map) != 0 ]] ||
     fail "this container is privileged. Agents get root in it, so make an unprivileged one"
+  [[ -c /dev/net/tun ]] || fail "Tailscale needs /dev/net/tun. On Proxmox: pct set <id> --dev0 /dev/net/tun, and restart"
   [[ ! -e /var/lib/t3os/history.jsonl ]] || fail "t3os is here already. To update it, see UPDATING.md"
 }
 
@@ -74,7 +75,8 @@ copy_files() {
   done < <(find "$from" -type f ! -name .DS_Store)
   mkdir -p "$to/etc/security/limits.d"
   echo '*    soft nofile 65536' >"$to/etc/security/limits.d/90-t3os.conf"
-  cat >>"$to/etc/t3os/AGENTS.md" <<'EOF'
+  # In its own file too, because desktop.sh replaces AGENTS.md.
+  tee "$to/etc/t3os/container.md" >>"$to/etc/t3os/AGENTS.md" <<'EOF'
 - This box is an LXC container. Its kernel, `sysctl` settings, disk, clock and network belong to the host. If one of them is in the way, tell your user what to change on the host. In an update of t3os, leave out files that are missing here.
 EOF
 }
@@ -100,7 +102,7 @@ main() {
   # A container template is smaller than Ubuntu Server. First boot and the user services
   # need these before it installs its own packages.
   packages=(openssh-server sudo curl ca-certificates nftables python3 dbus-user-session libpam-systemd
-    unattended-upgrades iproute2)
+    unattended-upgrades iproute2 zstd)
   export DEBIAN_FRONTEND=noninteractive
   apt-get -o DPkg::Lock::Timeout=600 update
   apt-get -y -o DPkg::Lock::Timeout=600 install "${packages[@]}"
@@ -141,6 +143,8 @@ main() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$version" "$stage" "$commit" "$(cat /etc/t3os/build-id)" >/var/lib/t3os/history.jsonl
 
   systemctl daemon-reload
+  # Proxmox's template starts this at boot. Its `flush ruleset` deletes the t3os firewall.
+  systemctl disable nftables.service
   systemctl enable t3os-firstboot.service t3os-firewall.service
   systemctl mask tmp.mount
   /usr/local/lib/t3os/console "first boot pending"

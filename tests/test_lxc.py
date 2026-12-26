@@ -37,10 +37,12 @@ class CopyTests(unittest.TestCase):
             limits = "etc/security/limits.d/90-t3os.conf"
             want = {str(p.relative_to(ROOT)) for p in ROOT.rglob("*") if p.is_file() and p.name != ".DS_Store"}
             got = {str(p.relative_to(tmp)) for p in Path(tmp).rglob("*") if p.is_file()}
-            self.assertEqual(got, want - set(left_out) | {limits})
+            self.assertEqual(got, want - set(left_out) | {limits, "etc/t3os/container.md"})
             # A hard limit that the container may not raise would stop each login.
             self.assertNotIn("hard", Path(tmp, limits).read_text())
-            self.assertIn("LXC container", Path(tmp, "etc/t3os/AGENTS.md").read_text())
+            note = Path(tmp, "etc/t3os/container.md").read_text()
+            self.assertIn("LXC container", note)
+            self.assertEqual(Path(tmp, "etc/t3os/AGENTS.md").read_text(), (ROOT / "etc/t3os/AGENTS.md").read_text() + note)
             self.assertEqual(Path(tmp, "usr/local/bin/t3os").stat().st_mode & 0o777, 0o755)
             self.assertEqual(Path(tmp, "etc/t3os/firewall.nft").stat().st_mode & 0o777, 0o644)
 
@@ -113,6 +115,13 @@ container=$1
         self.assertEqual(bash(stubs + part, 0).stdout, "sysctl\nstep storage\n")
         result = bash(stubs + part, 1)
         self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+
+    def test_a_container_leaves_the_clock_alone(self):
+        text = FIRSTBOOT.read_text()
+        function = "check_clock() {" + text.split("\ncheck_clock() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        script = "set -Eeuo pipefail\ntimeout() { echo checked; }\ncontainer=$1\n" + function + "check_clock\necho next"
+        self.assertEqual(bash(script, 0).stdout, "checked\nnext\n")
+        self.assertEqual(bash(script, 1).stdout, "next\n")
 
     def test_settings_from_a_stick_mean_no_container(self):
         line = re.search(r"^container=.*$", FIRSTBOOT.read_text(), re.M).group(0)
