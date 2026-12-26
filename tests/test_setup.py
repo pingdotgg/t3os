@@ -147,6 +147,37 @@ PATH=/nonexistent
 
 
 class NetworkTests(unittest.TestCase):
+    def test_bad_wifi_never_reaches_netplan_at_boot(self):
+        script = (STICK / "root/usr/local/sbin/t3os-wifi").read_text()
+        script = script.replace("/sys/class/net", "net").replace("/etc/t3os/", "./")
+        script = script.replace("file=/etc/netplan/", "file=./")
+        mocks = r"""
+udevadm() { :; }
+netplan() {
+    echo "$1"
+    if [ "$1" = generate ]; then
+        [ "$2" = --root-dir ] && grep -q 'long enough' "$3/etc/netplan/61-t3os-wifi.yaml"
+    fi
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            def boot(password, success=True):
+                Path(tmp, "wifi.yaml").write_text(
+                    f'      access-points:\n        "Home":\n          password: "{password}"\n')
+                result = subprocess.run(["sh", "-c", mocks + script], cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                return result.stdout.splitlines()
+
+            Path(tmp, "net/wlan0").mkdir(parents=True)
+            live = Path(tmp, "61-t3os-wifi.yaml")
+            self.assertEqual(boot("short77", False), ["generate"])
+            self.assertFalse(live.exists())
+            self.assertEqual(boot("long enough"), ["generate", "apply"])
+            good = live.read_text()
+            self.assertEqual(boot("long enough"), [])
+            self.assertEqual(boot("short77", False), ["generate"])
+            self.assertEqual(live.read_text(), good)
+
     def test_filtered_ping_and_prolonged_outage(self):
         script = (STICK / "root/usr/local/sbin/net-watchdog").read_text()
         script = script.replace("/run/net-watchdog.count", "count")
@@ -268,11 +299,12 @@ class SecretTests(unittest.TestCase):
 
 
 class WaitTests(unittest.TestCase):
-    """wait.sh against a PC that is a list of answers, one for each try."""
+    """One answer per try, and optionally a second PC that always gives the same answer."""
 
-    def wait(self, *answers, args=("box", "-i", "key")):
+    def wait(self, *answers, args=("box", "-i", "key"), second=""):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
+            (tmp / "second").write_text(second)
             for number, answer in enumerate(answers):
                 (tmp / f"answer{number}").write_text(answer)
             mocks = """
@@ -283,6 +315,7 @@ sleep() { ((SECONDS += 200)); }
             (tmp / "ssh").write_text("""#!/bin/bash
 [[ " $* " == *" -i key "* || $NO_KEY ]] || exit 1
 address=${*: -2:1}
+if [[ -s second && $address == "sam@$(sed -n 1p second)" ]]; then sed 1d second; exit; fi
 n=$(cat n 2>/dev/null || echo 0)
 [[ -s answer$n ]] || { echo $((n + 1)) >n; exit 255; }
 [[ $address == "sam@$(sed -n 1p "answer$n")" ]] || exit 255
@@ -290,7 +323,8 @@ echo $((n + 1)) >n
 sed 1d "answer$n"
 """)
             (tmp / "ssh").chmod(0o755)
-            (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n')
+            (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n'
+                                         'sed -n "1s/$/ lan/p" "$TMP/second"\n')
             (tmp / "find.sh").chmod(0o755)
             script = mocks + (STICK / "wait.sh").read_text()
             return subprocess.run(["bash", "-c", script, "wait", "sam", "build-1", *args],
@@ -320,6 +354,20 @@ sed 1d "answer$n"
     def test_a_pc_can_be_called_t3os(self):
         answer = "192.0.2.5\nbuild-1\nt3os\nready: x\nrestarted\n"
         self.assertEqual(self.wait(answer, answer, args=("t3os", "-i", "key")).returncode, 0)
+
+    def test_a_pc_still_called_t3os_does_not_hide_the_named_pc(self):
+        pending = "192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n"
+        ready = "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n"
+        result = self.wait(*[pending] * 30, second=ready)
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
+
+    def test_an_already_ready_pc_after_a_temporary_name_is_still_skipped(self):
+        new = "192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n"
+        ready = "192.0.2.5\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n"
+        old = "192.0.2.9\nbuild-1\nother\nready: ssh sam@other\nrestarted\n"
+        silent = "192.0.2.5\n"  # Still discovered, but no reply until it has a name.
+        result = self.wait(new, *[silent] * 4, ready, second=old, args=())
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.5"), result.stdout)
 
     def test_the_name_and_the_ssh_options_can_be_left_out(self):
         for args in ((), ("box",), ("-i", "key"), ("", "-i", "key")):
