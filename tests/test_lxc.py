@@ -46,6 +46,11 @@ class CopyTests(unittest.TestCase):
             self.assertEqual(Path(tmp, "usr/local/bin/t3os").stat().st_mode & 0o777, 0o755)
             self.assertEqual(Path(tmp, "etc/t3os/firewall.nft").stat().st_mode & 0o777, 0o644)
 
+    def test_codex_gets_the_note_too(self):
+        text = (STICK / "desktop.sh").read_text()
+        steps = [text.index(step) for step in ("| (cd / && sudo xargs", "cat /etc/t3os/container.md", "r 'sudo /usr/local/sbin/t3os-desktop-setup")]
+        self.assertEqual(steps, sorted(steps))
+
     def test_no_unit_that_stays_needs_a_program_that_is_left_out(self):
         left_out = set(host_files())
         for unit in (ROOT / "etc/systemd").rglob("*.*"):
