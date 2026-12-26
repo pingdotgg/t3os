@@ -258,31 +258,37 @@ class LayerTests(unittest.TestCase):
         """A Rust that is not complete in /usr/local/bin would hide Ubuntu's."""
         site, target, local = self.tmp / "site", "x86_64-unknown-linux-gnu", self.tmp / "local"
         site.mkdir()
-        (site / "channel-rust-stable.toml").write_text(
-            '[pkg.cargo]\nversion = "0.9.0 (a 2026-01-01)"\n[pkg.rust]\nversion = "1.2.3 (b 2026-01-01)"\n')
         for part, folder, name in (("rustc", "rustc", "bin/rustc"), ("cargo", "cargo", "bin/cargo"),
                                    ("rust-std", f"rust-std-{target}", "lib/std"), ("rustc", "rustc", "share/man/man1/rustc.1")):
             file = self.tmp / f"{part}-1.2.3-{target}" / folder / name
             file.parent.mkdir(parents=True)
             file.write_text(f"#!/bin/sh\necho {part}\n")
             file.chmod(0o755)
-        for part in ("rustc", "rust-std", "cargo"):
+        channel = ""
+        for part in ("cargo", "rust-std", "rustc"):
             folder = self.tmp / f"{part}-1.2.3-{target}"
             for path in folder.rglob("*"):
                 path.chmod(0o755)
             with tarfile.open(site / f"{folder.name}.tar.xz", "w:xz") as tar:
                 tar.add(folder, folder.name)
+            url = f"https://static.rust-lang.org/dist/2026-01-01/{folder.name}.tar"
+            digest = hashlib.sha256((site / f"{folder.name}.tar.xz").read_bytes()).hexdigest()
+            for name, xz_hash in ((target, digest), (f"{target}asan", "0" * 64)):
+                channel += (f'[pkg.{part}.target.{name}]\navailable = true\nurl = "{url}.gz"\nhash = "{"1" * 64}"\n'
+                            f'xz_url = "{url}.xz"\nxz_hash = "{xz_hash}"\n\n')
+        (site / "channel-rust-stable.toml").write_text(channel)
         packages = (STICK / "root/usr/local/lib/t3os/packages.sh").read_text()
         script = f"""set -euo pipefail; umask 077
 {packages.replace("/usr/local/", f"{local}/")}
 curl() {{
-  if [[ $2 != */"$PART"-* ]]; then cat "{site}/${{2##*/}}"; elif [[ $HOW == cut ]]; then kill -9 0; else return 6; fi
+  case $4 in */"$PART"-*) case $HOW in cut) kill -9 0 ;; blocked) return 6 ;; damaged) set -- 1 2 "$3" /rustc-1.2.3-{target}.tar.xz ;; esac ;; esac
+  cp "{site}/${{4##*/}}" "$3"
 }}
-tar() {{ command tar "$@" && [[ $HOW != full || "$*" != *"/$PART"* ]]; }}
+tar() {{ command tar "$@" && [[ $HOW != full || "$*" != *"/$PART "* ]]; }}
 install_rust || echo failed
 """
         for part, how in (("channel", "blocked"), ("rust-std", "blocked"), ("cargo", "blocked"), ("rust-std", "cut"),
-                          ("cargo", "cut"), ("cargo", "full"), ("none", "")):
+                          ("cargo", "cut"), ("cargo", "full"), ("rust-std", "damaged"), ("none", "")):
             with self.subTest(part=part, how=how):
                 for name in ("bin", "lib", "share/man"):
                     (local / name).mkdir(parents=True, exist_ok=True)
@@ -299,7 +305,7 @@ install_rust || echo failed
                     self.assertEqual(subprocess.check_output([local / "bin/cargo"], text=True), "cargo\n")
                 else:
                     self.assertEqual(links, [])
-                    self.assertEqual(result.stdout, "" if how == "cut" else "failed\n", result.stderr)
+                    self.assertEqual(result.stdout.split()[-1:], [] if how == "cut" else ["failed"], result.stderr)
                     self.assertEqual((local / "lib/rust").exists(), how == "cut")
 
 

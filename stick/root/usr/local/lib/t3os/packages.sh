@@ -58,16 +58,19 @@ remove_rust() {
 # /usr/local, where services and sudo find it too. The links come last, cargo as the very last:
 # half of an install, also from a power cut or a full disk, must not hide Ubuntu's Rust.
 install_rust() (
-  local url=https://static.rust-lang.org/dist target=x86_64-unknown-linux-gnu rust=/usr/local/lib/rust ok=1 version part
+  local target=x86_64-unknown-linux-gnu rust=/usr/local/lib/rust ok=1 part url hash
   umask 022
   remove_rust
-  mkdir -p "$rust"
-  version=$(curl -fsSL "$url/channel-rust-stable.toml" |
-    sed -n '/^\[pkg\.rust\]$/,/^version/s/^version = "\([0-9.]*\) .*/\1/p') || ok=
-  for part in rustc/rustc "rust-std/rust-std-$target" cargo/cargo; do
-    [[ -z $ok ]] || curl -fsSL "$url/${part%/*}-$version-$target.tar.xz" |
-      tar -xJ --no-same-owner --strip-components=2 -C "$rust" "${part%/*}-$version-$target/${part#*/}" || ok=
+  mkdir -p "$rust/new"
+  curl -fsSL -o "$rust/new/list" https://static.rust-lang.org/dist/channel-rust-stable.toml || ok=
+  for part in rustc rust-std cargo; do
+    [[ -n $ok ]] || break
+    { read -r url && read -r hash; } < <(
+      sed -n "/^\[pkg\.$part\.target\.$target\]\$/,/^xz_hash/s/^xz_[a-z]* = \"\(.*\)\"/\1/p" "$rust/new/list") &&
+      curl -fsSL -o "$rust/new/$part" "$url" && sha256sum --quiet -c <<<"$hash  $rust/new/$part" &&
+      tar -xJf "$rust/new/$part" --no-same-owner --strip-components=2 -C "$rust" || ok=
   done
+  rm -rf "$rust/new"
   if [[ -n $ok ]] && sync -f "$rust" && cp -rsf "$rust/share/man" /usr/local/share/ &&
     ln -sf "$rust"/bin/rust* /usr/local/bin/ && ln -sf "$rust/bin/cargo" /usr/local/bin/; then return; fi
   remove_rust
