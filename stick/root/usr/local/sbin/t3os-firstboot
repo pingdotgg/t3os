@@ -10,6 +10,8 @@ state=/var/lib/t3os
 # T3OS_USER, T3OS_HOSTNAME, T3OS_HOSTNAME_PREFIX, T3CODE_CHANNEL, T3OS_INSTALL_PING (from build.sh).
 . /etc/t3os/settings
 user=$T3OS_USER
+# 1 in an LXC container (lxc.sh). Its disk and its kernel belong to the host.
+container=${T3OS_CONTAINER:-0}
 current=start
 mkdir -p "$state"
 # confold: keep our /etc/issue and other edited config files without a prompt.
@@ -130,12 +132,12 @@ tailscale_join() {
 # apt gets only what is newer.
 packages() {
   "${apt[@]}" purge --auto-remove "${unwanted_packages[@]}"
-  update-grub
+  ((container)) || update-grub
   add_github_source
   "${apt[@]}" update
   "${apt[@]}" full-upgrade
   "${apt[@]}" install "${base_packages[@]}"
-  "${apt[@]}" install "$kernel_package"
+  ((container)) || "${apt[@]}" install "$kernel_package"
   ln -sf /usr/bin/fdfind /usr/local/bin/fd
 }
 
@@ -239,11 +241,13 @@ systemctl mask --runtime apt-daily.timer apt-daily-upgrade.timer apt-daily.servi
 # Linux keeps new files in memory for up to 30 seconds. A power cut then left files of
 # package scripts empty, such as the list of certificates. Until the restart at the end,
 # write them within 2 seconds.
-sysctl -q vm.dirty_expire_centisecs=100 vm.dirty_writeback_centisecs=100
+((container)) || sysctl -q vm.dirty_expire_centisecs=100 vm.dirty_writeback_centisecs=100
 current=repair_packages
 repair_packages
 
-step storage "setting up swap, T3 Code and /home"
+if ! ((container)); then
+  step storage "setting up swap, T3 Code and /home"
+fi
 step name "setting the hostname"
 current=online
 online

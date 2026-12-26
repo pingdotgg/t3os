@@ -248,6 +248,7 @@ tests need no VM: `python3 -m unittest discover tests`.
 | `early.sh` | installer, start | Picks the disk. Stops when an internal disk is not empty |
 | `screen.sh` | installer | Draws the installer's screen: the steps, live copy progress, and one clear message with a code when it stops or breaks |
 | `late.sh` | installer, end | Copies `root/`, the settings and the SSH keys, and the kernel when there is no package layer. Sets up `sudo` and the network |
+| `lxc.sh` | an LXC container | Installs t3os into an Ubuntu container, without the installer. An experiment, see [docs/lxc.md](../docs/lxc.md) |
 | `install-linux-user.sh` | first boot | Dev tools in the home folder |
 | `root/` | the PC | All files that t3os adds to Ubuntu |
 
