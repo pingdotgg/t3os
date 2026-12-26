@@ -304,10 +304,14 @@ def screenshot():
     """Take a screenshot of the full screen (1440x900). Other tools use the
     pixel coordinates of this image. The bar at the bottom names the open
     windows. The one with a pink line gets the keys that you type."""
+    d = display()
     image = Image(run("import", "-window", "root", "png:-"))
     if SHARED_DISPLAY:
         return image
-    d = display()
+    now = display()
+    if now != d:  # the screen died while the image was taken: take it again on the new one
+        d = now
+        image = Image(run("import", "-window", "root", "png:-"))
     hint = ""
     try:
         if not app_windows(d, first_only=True):
