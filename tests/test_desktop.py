@@ -214,6 +214,13 @@ systemctl() {
         setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
         self.assertNotRegex(setup, r"command -v google-chrome\b(?!-stable)")
 
+    def test_openbox_does_not_bind_its_shortcuts_again_when_text_changes_the_keyboard(self):
+        setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
+        command = re.search(r"^sed -e .*?(?= /etc/xdg/openbox/rc\.xml >)", setup, re.M | re.S).group()
+        config = subprocess.run(["bash", "-c", command], check=True, capture_output=True, text=True,
+                                input="<openbox_config>\n<keyboard>\n</keyboard>\n</openbox_config>\n").stdout
+        self.assertEqual(ET.fromstring(config).findtext("keyboard/rebindOnMappingNotify"), "no")
+
     def test_the_login_screen_has_plain_lines_for_programs(self):
         script = (ROOT / "usr/local/lib/t3os/console").read_text()
         with tempfile.TemporaryDirectory() as tmp:
