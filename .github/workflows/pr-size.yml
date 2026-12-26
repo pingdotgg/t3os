@@ -1,0 +1,41 @@
+# Labels a PR with its size, so the small ones are easy to find. Lines in tests/ do not count,
+# unless the PR has nothing else. The names and steps are the ones of T3 Code.
+#
+# pull_request_target has a token that can write, also when a stranger opens the PR. So this
+# never checks out or runs anything of the PR. GitHub's API counts the lines. Keep it that way.
+name: PR Size
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+permissions: {}
+concurrency:
+  group: pr-size-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  label:
+    name: Label PR size
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # the label
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { number } = context.payload.pull_request;
+            const pr = { owner, repo, issue_number: number };
+
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
+            const count = (list) => list.reduce((sum, file) => sum + file.changes, 0);
+            const lines = count(files.filter((file) => !file.filename.startsWith("tests/"))) || count(files);
+            const steps = [[10, "XS"], [30, "S"], [100, "M"], [500, "L"], [1000, "XL"], [Infinity, "XXL"]];
+            const size = `size:${steps.find(([below]) => lines < below)[1]}`;
+
+            const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...pr, per_page: 100 });
+            const names = labels.map((label) => label.name);
+            for (const name of names.filter((name) => name.startsWith("size:") && name !== size)) {
+              await github.rest.issues.removeLabel({ ...pr, name });
+            }
+            if (!names.includes(size)) await github.rest.issues.addLabels({ ...pr, labels: [size] });
+            core.info(`#${number}: ${lines} lines, ${size}`);

@@ -17,7 +17,7 @@
 #                            first boot gets them from their makers
 #   t3os-packages.txt        the packages in it: package, version, source, source version
 #
-# Needs Linux, sudo, squashfs-tools, the tools of build.sh, and about 12 GB of disk.
+# Needs Linux, sudo, squashfs-tools, the tools of build.sh, and about 15 GB of disk.
 # BASE_ISO names an Ubuntu ISO, instead of the one that build.sh downloads.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -51,7 +51,8 @@ umask 022
 mkdir -p "$work"
 cd "$work"
 mkdir iso lower1 lower2 base upper tmp root check check-tmp
-mount -o loop,ro "$iso" iso
+# Not a mount: the kernel of some CI runners cannot read an ISO.
+xorriso -osirrox on -indev "$iso" -extract / iso 2>&1 | tail -n 1
 mount -o loop,ro iso/casper/ubuntu-server-minimal.squashfs lower1
 mount -o loop,ro iso/casper/ubuntu-server-minimal.ubuntu-server.squashfs lower2
 mount -t overlay overlay -o ro,lowerdir=lower2:lower1 base

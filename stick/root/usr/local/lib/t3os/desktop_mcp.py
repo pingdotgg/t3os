@@ -25,6 +25,7 @@ import json
 import os
 import re
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -51,6 +52,7 @@ people can use it too."""
 
 space: dict = {}  # n, display, port once this session has a screen
 lock = threading.Lock()  # tools can run in parallel; they share one space
+mouse_lock = threading.Lock()  # a click during a drag would release the button
 notices: list[str] = []  # told to the agent once, in the next tool result
 session = {"key": os.environ.get("CLAUDE_CODE_SESSION_ID", "")}  # Codex: set from each call
 
@@ -66,6 +68,15 @@ def daemon(msg: dict, retry: bool = True) -> dict:
     """Sends one request on this session's daemon connection. Opens it and
     creates the space on first use. Call with lock held."""
     if "conn" not in space:
+        # Every account can write to /tmp. Whoever owns this folder owns the socket in
+        # it, gets this session's commands, and chooses the screen that it uses.
+        try:
+            owner = os.lstat(SPACES)
+        except OSError:
+            owner = None  # no service yet: the connection below says so
+        if owner and (not stat.S_ISDIR(owner.st_mode) or owner.st_uid != os.getuid()):
+            raise RuntimeError(f"{SPACES} does not belong to this user. Remove it (sudo rm -rf {SPACES}), "
+                               "then run: systemctl --user restart t3os-spaced")
         conn = socket.socket(socket.AF_UNIX)
         try:
             conn.connect(f"{SPACES}/ctl.sock")
@@ -167,6 +178,10 @@ def run(*args: str, timeout: float = 30) -> bytes:
     out = subprocess.run(args, env={**os.environ, "DISPLAY": display()}, capture_output=True, timeout=timeout)
     if out.returncode != 0:
         raise RuntimeError(out.stderr.decode(errors="replace").strip() or f"{args[0]} failed")
+    # xdotool warns on both press and release but exits 0 and sends the other keys.
+    if args[:2] == ("xdotool", "key") and b"No such key name" in out.stderr:
+        warnings = dict.fromkeys(out.stderr.decode(errors="replace").splitlines())
+        raise RuntimeError(told("\n".join(warnings) + "\nOther keys may have been pressed."))
     return out.stdout
 
 
@@ -281,27 +296,32 @@ def screenshot():
     return [image, note] if note else image
 
 
+def mouse(x: int, y: int, *args: str) -> str:
+    with mouse_lock:
+        run("xdotool", "mousemove", str(x), str(y), *args)
+    return told()
+
+
 @tool
 def click(x: int, y: int, button: str = "left", count: int = 1) -> str:
     """Move the mouse to (x, y) and click. button: left, middle, or right.
     count: 2 gives a double click."""
-    run("xdotool", "mousemove", str(x), str(y), "click", "--repeat", str(count), BUTTONS[button])
-    return told()
+    return mouse(x, y, "click", "--repeat", str(count), BUTTONS[button])
 
 
 @tool
 def move(x: int, y: int) -> str:
     """Move the mouse to (x, y) with no click. Use this for hover menus."""
-    run("xdotool", "mousemove", str(x), str(y))
-    return told()
+    return mouse(x, y)
 
 
 @tool
 def drag(x1: int, y1: int, x2: int, y2: int) -> str:
     """Drag with the left button from (x1, y1) to (x2, y2)."""
-    run("xdotool", "mousemove", str(x1), str(y1), "mousedown", "1",
-        "mousemove", str(x2), str(y2), "mouseup", "1")
-    return told()
+    # Openbox starts the drag on the first motion. Give it a second one to move the window.
+    return mouse(x1, y1, "mousedown", "1", "sleep", "0.02",
+                 "mousemove", str((x1 + x2) // 2), str((y1 + y2) // 2), "sleep", "0.02",
+                 "mousemove", str(x2), str(y2), "sleep", "0.02", "mouseup", "1")
 
 
 @tool
@@ -323,8 +343,7 @@ def key(keys: str) -> str:
 @tool
 def scroll(x: int, y: int, direction: str = "down", amount: int = 3) -> str:
     """Scroll at (x, y). direction: up, down, left, or right. amount: number of wheel steps."""
-    run("xdotool", "mousemove", str(x), str(y), "click", "--repeat", str(amount), SCROLL[direction])
-    return told()
+    return mouse(x, y, "click", "--repeat", str(amount), SCROLL[direction])
 
 
 @tool

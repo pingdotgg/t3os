@@ -4,7 +4,10 @@ Run: python3 -m unittest discover tests"""
 import importlib.machinery
 import importlib.util
 import io
+import json
+import os
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -126,9 +129,20 @@ class SpaceDaemonTests(unittest.TestCase):
         self.by_key = self.home / "by-key"
         mocks = mock.patch.multiple(space, DIR=tmp.name, SOCK=f"{tmp.name}/ctl.sock", BY_KEY=str(self.by_key),
                                     HOME=tmp.name, sweep=mock.DEFAULT, in_space=mock.DEFAULT, subprocess=mock.DEFAULT,
-                                    time=mock.DEFAULT, keep_awake=mock.DEFAULT)
+                                    time=mock.DEFAULT, keep_awake=mock.DEFAULT, on_display=mock.DEFAULT)
         self.mocks = mocks.start()
+        self.mocks["on_display"].return_value = {}
+        self.mocks["subprocess"].run.return_value.stdout = ""
         self.addCleanup(mocks.stop)
+
+    def test_a_folder_in_tmp_from_another_account_is_refused(self):
+        self.space.own_dir()
+        with mock.patch("os.getuid", return_value=os.getuid() + 1), self.assertRaises(SystemExit):
+            self.space.own_dir()
+        # Another account can also link the name to a folder of this user.
+        (self.home / "link").symlink_to(self.home)
+        with mock.patch.object(self.space, "DIR", str(self.home / "link")), self.assertRaises(SystemExit):
+            self.space.own_dir()
 
     def test_a_screen_that_fails_to_start_frees_its_number(self):
         spaces = self.space.Spaces()
@@ -169,6 +183,51 @@ class SpaceDaemonTests(unittest.TestCase):
         spaces.destroy(new)
         self.assertEqual(list(self.by_key.iterdir()), [])
 
+    def test_closing_the_newest_screen_does_not_leave_its_number_to_the_session(self):
+        spaces = self.space.Spaces()
+        spaces.create("Claude", "session")
+        spaces.destroy(spaces.create("Claude", "session"))  # the next agent gets this number
+        self.assertEqual(list(self.by_key.iterdir()), [])
+
+    def test_a_number_that_something_else_uses_is_not_given_out(self):
+        self.mocks["on_display"].side_effect = lambda n, kept: {4242: "7"} if n == 2 else {}
+        with socket.create_server(("127.0.0.1", 0)) as program:
+            ports = {1: program.getsockname()[1]}
+            with mock.patch.object(self.space, "port", lambda n: ports.get(n, 0)):  # 0: any free port
+                self.assertEqual(self.space.Spaces().create("Claude"), 3)
+
+    def test_the_tailnet_gets_the_open_screens_and_no_others(self):
+        shared = {"5911": {"TCPForward": "localhost:5911"},  # from a daemon that crashed
+                  "5912": {"TCPForward": "localhost:5912"},  # a program of the user
+                  "5913": {"TCPForward": "192.0.2.2:80"}, "5999": {"TCPForward": "localhost:5999"}}
+        works = True
+
+        def run(cmd, **_):
+            out = ""
+            if cmd[:3] == ["tailscale", "serve", "status"]:
+                out = json.dumps({"TCP": shared} if shared else None)
+            elif cmd[0] == "tailscale" and works:
+                if cmd[-1] == "off":
+                    del shared[cmd[2].removeprefix("--tcp=")]
+                else:
+                    shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
+            return mock.Mock(stdout=out)
+
+        self.mocks["subprocess"].run.side_effect = run
+        spaces = self.space.Spaces()
+        self.space.listens = lambda n: n == 2
+        spaces.share()
+        self.assertEqual(list(shared), ["5912", "5913", "5999"])
+        shared.clear()
+        self.space.listens = lambda n: False
+        first, second = spaces.create("Claude"), spaces.create("Codex")
+        self.assertEqual(sorted(shared), [str(self.space.port(n)) for n in (first, second)])
+        works = False
+        spaces.destroy(first)
+        works = True
+        spaces.destroy(second)  # also does what failed for the first
+        self.assertEqual(shared, {})
+
     def test_the_daemon_starts_after_a_power_cut_and_forgets_only_its_old_screens(self):
         self.by_key.mkdir()
         (self.by_key / "cut").touch()  # the power went before the text was on the disk
@@ -182,6 +241,46 @@ class SpaceDaemonTests(unittest.TestCase):
         self.mocks["sweep"].assert_called_once_with(3, "session")
         self.assertEqual(list(self.by_key.iterdir()), [])
         self.assertFalse(chrome.exists())
+
+    def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
+        def run(cmd, **kwargs):
+            if cmd[0] == "tailscale":
+                if missing:
+                    raise FileNotFoundError("tailscale")
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+        self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        self.mocks["subprocess"].run.side_effect = run
+        spaces = self.space.Spaces()
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                n = spaces.create("Claude", "session")
+                self.assertEqual((self.by_key / "session").read_text().strip(), self.space.display(n))
+                spaces.destroy(n)
+                self.assertEqual(spaces.live, {})
+
+
+@unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
+class SweepTests(unittest.TestCase):
+    def test_finds_the_apps_of_a_screen_but_no_agent_with_its_own_screen(self):
+        space = load_space()
+        n = 1000 + os.getpid()  # no real screen has this number
+        pids = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            # Real processes: copies of Bash. Each starts the next one, and the last one waits.
+            script = Path(tmp, "script")
+            script.write_text('echo $$; shift; if [ $# -gt 0 ]; then "${0%/*}/$1" "$0" "$@"; else read -r _; fi; :\n')
+            long = "a" + "\N{CJK UNIFIED IDEOGRAPH-684C}" * 6  # Linux cuts it inside a letter
+            for name in ("codex", "app", "timeout", "tmux: server", long):
+                shutil.copy(shutil.which("bash"), Path(tmp, name))
+            for names in (["codex", "app"], ["app", "codex"], ["timeout"], ["tmux: server", "app"], [long]):
+                process = subprocess.Popen([Path(tmp, names[0]), script, *names], stdin=subprocess.PIPE,
+                                           stdout=subprocess.PIPE, text=True, env={"DISPLAY": space.display(n)})
+                self.addCleanup(process.communicate)  # ends them all, because the last one reads
+                pids.update({int(process.stdout.readline()): f"{names[0]} > {name}" for name in names})
+            found = {pids[pid] for pid in space.on_display(n)}
+            self.assertEqual(found, {"app > app", "tmux: server > app", f"{long} > {long}"})
+            self.assertEqual(set(space.on_display(n, kept=True)), set(pids))
 
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")

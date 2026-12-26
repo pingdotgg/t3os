@@ -19,6 +19,88 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## v0.0.5
+
+Two fixes from a security review. SSH keeps passwords off even when another settings
+file allows them. Another account on the PC can no longer take over the agents' screens.
+Also: an agent can drag a window by its title bar, `env -u DISPLAY` stays headless in child
+scripts, and `t3os info` keeps the notes of the last update.
+
+### On a box you already have
+
+**ssh-first: the t3os SSH settings win over other files**
+- Why: sshd keeps the first value that it reads, and `50-cloud-init.conf` sorted before
+  `90-t3os.conf`. An install has passwords off in both files, so nothing was open. But a
+  cloud-init file that allows passwords would have won
+- Do: `sudo mv /etc/ssh/sshd_config.d/90-t3os.conf /etc/ssh/sshd_config.d/00-t3os.conf &&
+  sudo sshd -t && sudo systemctl reload ssh`
+- Only when: `/etc/ssh/sshd_config.d/90-t3os.conf` exists
+- Restarts: nothing (open SSH sessions stay)
+- Check: `ls /etc/ssh/sshd_config.d` lists `00-t3os.conf`, and
+  `sudo sshd -T | grep -i '^passwordauthentication'` prints `passwordauthentication no`
+
+**screen-owner: agent screens use only the user's own folder in /tmp**
+- Why: the screen service, the desktop tools and the agents' shells trusted
+  `/tmp/t3os-spaces`, whoever made it. Another account on the PC that made the folder
+  first got the control socket, and with it commands that run as the user
+- Do: install `/usr/local/bin/t3os-space`, `/usr/local/lib/t3os/desktop_mcp.py` and
+  `/usr/local/lib/t3os/agent-shell.sh`. When no agent uses a screen, run
+  `systemctl --user restart t3os-spaced`
+- Restarts: the screen service, which closes every agent screen and its apps. An agent
+  session that is open keeps the old desktop tools until it ends
+- Check: `stat -c '%U %a' /tmp/t3os-spaces` prints the user's name and `700`
+
+**screens-without-tailscale: agent screens work when Tailscale is missing or stuck**
+- Why: a new screen ran `tailscale serve` and waited for it. Without Tailscale the screen
+  did not start, and with a Tailscale that did not answer it never came
+- Do: nothing more. `t3os-space` from screen-owner has it
+- Restarts: nothing more than screen-owner
+- Check: `grep -c 'def tailscale_serve' /usr/local/bin/t3os-space` prints `1`
+
+**window-drag: a drag on a title bar moves the window**
+- Why: the `drag` tool moved the mouse in one step, and Openbox needs a second one before
+  it moves a window. A click from another tool call could also end a drag
+- Do: nothing more. `desktop_mcp.py` from screen-owner has it
+- Restarts: nothing (only new agent sessions pick up the change)
+- Check: `grep -c mouse_lock /usr/local/lib/t3os/desktop_mcp.py` prints `2`
+
+**headless-child-scripts: `env -u DISPLAY` stays headless in child Bash scripts**
+- Why: a Bash script that a headless command started got the agent's screen back, so an
+  app that should have had no screen opened on it
+- Do: nothing more. `agent-shell.sh` from screen-owner has it
+- Restarts: nothing
+- Check: `grep -c 'removed on purpose' /usr/local/lib/t3os/agent-shell.sh` prints `1`
+
+**update-notes: `t3os info` keeps what waits since the last update**
+- Why: the line "Waits since the last update" went away as soon as the history got
+  another entry, such as a report
+- Do: install `/usr/local/bin/t3os`
+- Restarts: nothing
+- Check: `grep -c 'reversed(entries)' /usr/local/bin/t3os` prints `1`
+
+**doctor-node: the doctor says so when `node` does not start**
+- Why: a `node` on `PATH` that failed to run counted as a working one
+- Do: install `/usr/local/bin/t3os-doctor`
+- Restarts: nothing
+- Check: `grep -c 'node --version failed' /usr/local/bin/t3os-doctor` prints `1`
+
+**background-jobs: agents start background work in the right folder, with their tools**
+- Why: `systemd-run --user` alone starts a job in the home folder with a short `PATH`, so
+  a script did not find the project, `node`, `uv` or `claude`
+- Do: install `/etc/t3os/AGENTS.md`, then run `sudo t3os-desktop-setup` to give Codex the
+  new text
+- Restarts: nothing (only new agent sessions read it)
+- Check: `grep -c 'E PATH' /etc/t3os/AGENTS.md /etc/codex/managed_config.toml` prints a
+  number above 0 for both files
+
+### New installs only
+
+- **`.DS_Store` on a Mac:** files that Finder makes in the t3os folder no longer count as
+  local changes, and no longer go on the PC.
+- **A stopped drive write says so:** when `flash.sh` is stopped or its terminal closes,
+  `flash.status` says that it failed. A drive that was written and checked no longer
+  counts as failed when the eject fails.
+
 ## v0.0.4
 
 On an installed PC, an agent started from another agent's shell now gets its own private

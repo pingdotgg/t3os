@@ -20,8 +20,11 @@ if [[ $_t3os_key =~ ^[a-zA-Z0-9-]{1,64}$ ]]; then
     ${T3OS_SCREEN% *} != "$_t3os_key" ]]; then
     unset DISPLAY # inherited from the outer agent, not set explicitly
   fi
-  if [[ -z ${DISPLAY:-} && -r /tmp/t3os-spaces/by-key/$_t3os_key ]] &&
+  # Every account can write to /tmp. Trust a screen only in this user's own folder.
+  if [[ -z ${DISPLAY:-} && -O /tmp/t3os-spaces && ! -L /tmp/t3os-spaces &&
+    -r /tmp/t3os-spaces/by-key/$_t3os_key ]] &&
     read -r _t3os_display <"/tmp/t3os-spaces/by-key/$_t3os_key" &&
+    [[ ${T3OS_SCREEN:-} != "$_t3os_key $_t3os_display" ]] && # removed on purpose, such as env -u DISPLAY
     [[ $_t3os_display =~ ^:1[0-9][0-9]$ && -S /tmp/.X11-unix/X${_t3os_display#:} ]]; then
     export DISPLAY="$_t3os_display" T3OS_SCREEN="$_t3os_key $_t3os_display"
   fi

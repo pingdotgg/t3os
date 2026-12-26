@@ -9,6 +9,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 STICK = Path(__file__).resolve().parents[1] / "stick"
 ISO, LAYER = b"ubuntu", b"packages"
@@ -116,7 +117,8 @@ class LayerTests(unittest.TestCase):
             def log_message(self, *_):
                 pass
 
-        server = HTTPServer(("127.0.0.1", 0), Server)
+        with mock.patch("socket.getfqdn"):  # the name of 127.0.0.1 can take a Mac 35 s
+            server = HTTPServer(("127.0.0.1", 0), Server)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()

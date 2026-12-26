@@ -7,6 +7,7 @@ body:
       value: |
         This is public. Do not paste passwords, keys, your Wi-Fi name, `build.env`, or files from `stick/.cache`.
         Found a security problem? Use [private reporting](https://github.com/pingdotgg/t3os/security/advisories/new) instead.
+        Search the open issues first. An agent on the PC can also send `t3os feedback`, but that is anonymous, so nobody can answer it.
   - type: textarea
     id: what
     attributes:
@@ -29,19 +30,23 @@ body:
         - Something else
     validations:
       required: true
-  - type: input
+  # `t3os feedback` on every installed PC makes a link that fills in what, version and hardware.
+  # Keep these three names.
+  - type: textarea
     id: version
     attributes:
-      label: t3os version
-      description: The PC shows it on its screen and at each SSH login. If there is no PC yet, paste `VERSION` from your t3os folder.
-      placeholder: Alpha Release 0.0.1 (a9ff2c4)
+      label: What `t3os info` prints
+      description: |
+        Run `ssh <box> t3os info` and paste all of it. It has the version, the hardware and the updates.
+        If the box does not answer, paste `VERSION` from your t3os folder.
+      render: text
     validations:
       required: true
   - type: input
     id: hardware
     attributes:
-      label: The box
-      description: Brand, model, and the network it uses (Ethernet, or the Wi-Fi card).
+      label: The hardware
+      description: Brand and model of the PC, and the network it uses (Ethernet, or the Wi-Fi card).
       placeholder: Beelink SER8, Ethernet
     validations:
       required: true

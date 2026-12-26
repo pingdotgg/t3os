@@ -99,6 +99,16 @@ until [[ $(box 'systemctl show -p ConditionResult --value t3os-firstboot; test -
   ((SECONDS < deadline)) || fail "not ready after 90 minutes. Last status: $last"
   sleep 15
 done
+echo "== clocks"
+# Time servers are still blocked, so only first boot can have set these clocks.
+for source in 'date +%s' 'cat /sys/class/rtc/rtc0/since_epoch'; do
+  error=$(($(box "$source") - $(date +%s)))
+  echo "$source: $error s"
+  ((error >= -5 && error <= 5)) || fail "the clock is $error s wrong"
+done
+# Now chrony may work. If not, this boot waits 3 minutes for it.
+block_time -D
+box 'sudo systemctl restart chrony'
 # The agent screen waits 30 s for a GPU, so wait for the user services too.
 box 'timeout 300 systemctl is-system-running --wait || systemctl --failed --no-legend
   timeout 300 systemctl --user is-system-running --wait || systemctl --user --failed --no-legend' || true
@@ -153,18 +163,12 @@ box 'grep -hE "^(Need to get|[0-9]+ upgraded)" /var/lib/t3os/{tailscale_join,pac
 box 'test -z "$(dpkg --audit)" && sudo apt-get check -qq && test ! -e /usr/sbin/policy-rc.d &&
   ! dpkg-query -W -f "\${Package} \${db:Status-Status}\n" snapd kdump-tools 2>/dev/null | grep " installed"' || fail "the packages are not right"
 
-echo "== clocks"
+echo "== time service"
 box "journalctl -b all -u t3os-firstboot -o cat | grep 't3os: clock was'" || fail "first boot did not correct the clock"
-for source in 'date +%s' 'cat /sys/class/rtc/rtc0/since_epoch'; do
-  error=$(($(box "$source") - $(date +%s)))
-  echo "$source: $error s"
-  ((error >= -5 && error <= 5)) || fail "the clock is $error s wrong"
-done
 # With no time server, first boot must not wait for chrony. The boots after it do.
 box '! journalctl -b -1 -u chrony-wait -o cat | grep Starting && journalctl -b -u chrony-wait -o cat | grep Starting' ||
   fail "chrony-wait ran in first boot, or not after it"
-block_time -D
-box 'sudo systemctl restart chrony && chronyc waitsync 30 >/dev/null; chronyc -N sources
+box 'chronyc waitsync 30 >/dev/null; chronyc -N sources
   chronyc -c -N sources | awk -F, "\$3 == \"time.cloudflare.com\" && \$6 > 0 { ok = 1 } END { exit !ok }"' ||
   fail "chrony got no time from Cloudflare"
 

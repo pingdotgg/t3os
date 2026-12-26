@@ -8,6 +8,8 @@
 #
 # Any other commit has no layer yet, so the job builds one with stick/layer.sh and
 # installs with it. A release does the same, and publishes the layer that passed here.
+# People wait for these, so they run on Blacksmith, which costs money. The nightly run stays
+# on GitHub's runner, which is free for a public repo.
 name: Install test
 run-name: Install test (${{ inputs.ref || github.event_name }})
 on:
@@ -32,7 +34,7 @@ concurrency:
   group: vm-install-${{ inputs.ref || 'newest-release' }}
 jobs:
   install:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.ref && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     outputs:
       layer_sha256: ${{ steps.layer.outputs.sha256 }}
@@ -63,11 +65,12 @@ jobs:
           sudo chmod 666 /dev/kvm
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools
-      # The runner has 13 GB free, and no second disk. The install alone needs about 20.
-      # Nothing here uses these tools of the runner, and without them it has 37 GB free.
+      # Some runners of GitHub have only 13 GB free, and this needs about 35. Nothing here uses
+      # these tools. Most runners have the space, and there this would only take a minute.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup
+          (($(df --output=avail -BG / | tail -n 1 | tr -dc 0-9) >= 40)) ||
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup
           df -h /
       # The tarball has no tests/, so they come from the checkout of the same tag.
       - name: Get the release as people do
@@ -92,8 +95,6 @@ jobs:
           echo "sha256=$(sha256sum "$layer" | cut -d' ' -f1)" | tee -a "$GITHUB_OUTPUT"
           df -h /
       - name: Install and check
-        env:
-          VM_MEMORY: 6G # the runner of a private repo has 8 GB
         run: t3os/tests/vm-install.sh
       # For the publish job of release.yml, which compares the hash. 7 days, because
       # "Re-run failed jobs" does not run this job again.

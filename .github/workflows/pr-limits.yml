@@ -1,0 +1,58 @@
+# The limit of 3 open PRs per person, from CONTRIBUTING.md.
+#
+# pull_request_target has a token that can write, also when a stranger opens the PR. So this
+# never checks out or runs anything of the PR, and uses no text of it, such as the title or the
+# branch name. It needs only the PR's number and author. Keep it that way.
+#
+# It runs once, when a PR is opened. No schedule, no push and no reopen starts it, so a PR that
+# is already open stays open.
+#
+# Until the repository variable PR_LIMITS_ENFORCE is "true", it only logs what it would do.
+name: PR Limits
+on:
+  pull_request_target:
+    types: [opened]
+permissions: {}
+jobs:
+  open-limit:
+    name: Open PR limit
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read # .github/VOUCHED.td, from main
+      pull-requests: write # one comment, and the close
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ENFORCE: ${{ vars.PR_LIMITS_ENFORCE }}
+        with:
+          # A read that fails throws, and then nothing gets closed.
+          script: |
+            const LIMIT = 3;
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            if (pr.user.type === "Bot") return;
+
+            const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: author });
+            if (["admin", "write"].includes(access.permission)) return core.info(`${author} has write access.`);
+
+            const { data: file } = await github.rest.repos.getContent({ owner, repo, path: ".github/VOUCHED.td" });
+            const vouched = Buffer.from(file.content, "base64").toString().toLowerCase().split("\n").map((line) => line.trim());
+            if (vouched.includes(`github:${author.toLowerCase()}`)) return core.info(`${author} is vouched.`);
+
+            // Only older PRs count, so two that are opened together cannot close each other.
+            const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+            const older = open.filter((other) => other.user?.login === author && other.number < pr.number).length;
+            const result = `#${pr.number}: ${author} has ${older} older open PRs.`;
+            if (older < LIMIT) return core.info(result);
+            if (process.env.ENFORCE !== "true") return core.notice(`${result} It would be closed.`);
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body: `Closing: you already have ${older} open PRs here, and [the limit is ${LIMIT}](https://github.com/${owner}/${repo}/blob/main/CONTRIBUTING.md#open-pr-limit). Once you are below it, open a new PR from this branch.`,
+            });
+            await github.rest.pulls.update({ owner, repo, pull_number: pr.number, state: "closed" });
+            core.info(`${result} Closed.`);
