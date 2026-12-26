@@ -136,7 +136,7 @@ fetch_layer() {
   read -r hash _ <"$here/layer.sha256" || true # it fails on a file without a final newline
   [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail "no SHA-256 in $here/layer.sha256"
   if [[ ! -s $file ]] || ! echo "$hash  $file" | check_sha 256 >/dev/null 2>&1; then
-    echo "build: downloading the package layer (about 1.2 GB)"
+    echo "build: downloading the package layer (about 1.3 GB)"
     download "https://github.com/pingdotgg/t3os/releases/download/v$version/t3os-packages.squashfs" "$file" "$hash" || {
       echo "build: WARNING: could not download the package layer. The installer works without it, but the PC then downloads all packages at its first start. Run this again to try again" >&2
       return 0

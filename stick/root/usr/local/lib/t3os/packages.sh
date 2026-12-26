@@ -25,9 +25,9 @@ screen_packages=(tigervnc-standalone-server tigervnc-tools tigervnc-viewer openb
   fonts-noto-core fonts-noto-mono fonts-liberation2 fonts-dejavu-core fonts-dejavu-mono mesa-utils vulkan-tools)
 
 # Build packages for Electron apps such as the T3 Code desktop app
-# (its docs/operations/development.md): Rust, libsecret headers, pkg-config.
+# (its docs/operations/development.md): libsecret headers, pkg-config. It also needs Rust,
+# see install_rust.
 electron_packages=(libsecret-1-dev pkg-config)
-rust_packages=(cargo rustc)
 
 # What Chrome and Playwright's Chromium need from Ubuntu. Only the layer uses this list.
 # First boot asks the browsers themselves, so a missing name costs only a download.
@@ -47,4 +47,22 @@ add_github_source() {
     echo 'deb [signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main' \
       >/etc/apt/sources.list.d/github-cli.list
   fi
+}
+
+# Rust from the Rust project, because Ubuntu's build of the same version compiles slower. In
+# /usr/local, where services and sudo find it too. cargo comes last: when it is there, the
+# rest is too.
+install_rust() {
+  local url=https://static.rust-lang.org/dist target=x86_64-unknown-linux-gnu tmp version part
+  version=$(curl -fsSL "$url/channel-rust-stable.toml" |
+    sed -n '/^\[pkg\.rust\]$/,/^version/s/^version = "\([0-9.]*\) .*/\1/p') || return 1
+  tmp=$(mktemp -d)
+  for part in rustc rust-std cargo; do
+    if ! curl -fsSL "$url/$part-$version-$target.tar.xz" | tar -xJ --no-same-owner -C "$tmp" ||
+      ! "$tmp/$part-$version-$target/install.sh"; then
+      rm -rf "$tmp"
+      return 1
+    fi
+  done
+  rm -rf "$tmp"
 }

@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -248,6 +249,34 @@ class LayerTests(unittest.TestCase):
             self.assertRegex(layer, rf"\$\{{?{name}\b")
             if name != "browser_packages":  # the browsers ask for these themselves
                 self.assertRegex(box, rf"\$\{{?{name}\b")
+        self.assertIn("\ninstall_rust\n", layer)
+        self.assertIn("|| install_rust ||", box)
+
+    def test_rust_is_complete_or_not_there(self):
+        """cargo tells first boot that Rust is there, so it must come last."""
+        site, target = self.tmp / "site", "x86_64-unknown-linux-gnu"
+        site.mkdir()
+        (site / "channel-rust-stable.toml").write_text(
+            '[pkg.cargo]\nversion = "0.9.0 (a 2026-01-01)"\n[pkg.rust]\nversion = "1.2.3 (b 2026-01-01)"\n')
+        for part in ("rustc", "rust-std", "cargo"):
+            folder = self.tmp / f"{part}-1.2.3-{target}"
+            folder.mkdir()
+            (folder / "install.sh").write_text(f'#!/bin/sh\necho {part} >>"$HOME/installed"\n')
+            (folder / "install.sh").chmod(0o755)
+            with tarfile.open(site / f"{folder.name}.tar.xz", "w:xz") as tar:
+                tar.add(folder, folder.name)
+        script = f"""set -euo pipefail
+curl() {{ [[ $2 != */"$BLOCKED"-* ]] && cat "{site}/${{2##*/}}"; }}
+. "{STICK}/root/usr/local/lib/t3os/packages.sh"
+install_rust || echo failed
+"""
+        for blocked, installed in (("none", "rustc rust-std cargo"), ("rust-std", "rustc failed"), ("channel", "failed")):
+            with self.subTest(blocked=blocked):
+                (self.tmp / "installed").write_text("")
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={
+                    "PATH": os.environ["PATH"], "HOME": str(self.tmp), "BLOCKED": blocked})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(((self.tmp / "installed").read_text() + result.stdout).split(), installed.split())
 
 
 if __name__ == "__main__":
