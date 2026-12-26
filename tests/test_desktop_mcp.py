@@ -148,6 +148,30 @@ class DesktopMcpTests(unittest.TestCase):
         with mock.patch.object(subprocess, "run", run):
             self.assertEqual(server.windows(), "0x40000c 2 -4 604 289 notes")
 
+    def test_screenshot_fails_when_its_screen_is_replaced_during_it(self):
+        server = load_server()
+        server.SHARED_DISPLAY = None
+        alive, dies = [True], [False]  # the X server, and whether it dies after the next capture
+
+        def run(*args: str) -> bytes:
+            server.display()
+            if dies.pop():
+                alive[0] = False
+            dies.append(False)
+            return b"png"
+
+        def daemon(msg: dict) -> dict:
+            alive[0] = True
+            return {"n": 1, "display": ":101", "conn": object()}  # the old number can be free again
+
+        with mock.patch.multiple(server, run=run, daemon=daemon, drop=server.space.clear, owned=lambda: True,
+                                 answers=lambda path: alive[0], app_windows=lambda *a, **k: ["0x1"]):
+            server.display()
+            dies[0] = True
+            with self.assertRaisesRegex(RuntimeError, "(?s)replaced.*old screen is gone"):
+                server.screenshot()
+            self.assertEqual(server.screenshot().data, b"png")
+
     def test_the_socket_file_of_a_killed_x_server_is_not_a_screen(self):
         server = load_server()
         with tempfile.TemporaryDirectory() as tmp:
