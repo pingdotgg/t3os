@@ -49,12 +49,18 @@ add_github_source() {
   fi
 }
 
+remove_rust() {
+  find /usr/local/bin /usr/local/share/man -lname '/usr/local/lib/rust/*' -delete
+  rm -rf /usr/local/lib/rust
+}
+
 # Rust from the Rust project, because Ubuntu's build of the same version compiles slower. In
 # /usr/local, where services and sudo find it too. The links come last, cargo as the very last:
 # half of an install, also from a power cut or a full disk, must not hide Ubuntu's Rust.
-install_rust() {
+install_rust() (
   local url=https://static.rust-lang.org/dist target=x86_64-unknown-linux-gnu rust=/usr/local/lib/rust ok=1 version part
-  rm -rf "$rust"
+  umask 022
+  remove_rust
   mkdir -p "$rust"
   version=$(curl -fsSL "$url/channel-rust-stable.toml" |
     sed -n '/^\[pkg\.rust\]$/,/^version/s/^version = "\([0-9.]*\) .*/\1/p') || ok=
@@ -64,6 +70,6 @@ install_rust() {
   done
   if [[ -n $ok ]] && sync -f "$rust" && cp -rsf "$rust/share/man" /usr/local/share/ &&
     ln -sf "$rust"/bin/rust* /usr/local/bin/ && ln -sf "$rust/bin/cargo" /usr/local/bin/; then return; fi
-  rm -rf "$rust"
+  remove_rust
   return 1
-}
+)
