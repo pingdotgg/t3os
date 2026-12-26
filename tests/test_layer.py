@@ -261,20 +261,27 @@ class LayerTests(unittest.TestCase):
         for part in ("rustc", "rust-std", "cargo"):
             folder = self.tmp / f"{part}-1.2.3-{target}"
             folder.mkdir()
-            (folder / "install.sh").write_text(f'#!/bin/sh\necho {part} >>"$HOME/installed"\n')
+            (folder / "install.sh").write_text(f'#!/bin/sh\n[ "$BROKEN" != {part} ] && echo {part} >>"$HOME/installed"\n')
             (folder / "install.sh").chmod(0o755)
             with tarfile.open(site / f"{folder.name}.tar.xz", "w:xz") as tar:
                 tar.add(folder, folder.name)
+        lib = self.tmp / "rustlib"
+        lib.mkdir()
+        (lib / "uninstall.sh").write_text('#!/bin/sh\n: >"$HOME/installed"\n')
+        packages = (STICK / "root/usr/local/lib/t3os/packages.sh").read_text()
+        self.assertIn("/usr/local/lib/rustlib/", packages)
         script = f"""set -euo pipefail
+{packages.replace("/usr/local/lib/rustlib", str(lib))}
 curl() {{ [[ $2 != */"$BLOCKED"-* ]] && cat "{site}/${{2##*/}}"; }}
-. "{STICK}/root/usr/local/lib/t3os/packages.sh"
 install_rust || echo failed
 """
-        for blocked, installed in (("none", "rustc rust-std cargo"), ("rust-std", "rustc failed"), ("channel", "failed")):
-            with self.subTest(blocked=blocked):
-                (self.tmp / "installed").write_text("")
+        for blocked, broken, installed in (("none", "none", "rustc rust-std cargo"), ("rust-std", "none", "failed"),
+                                           ("channel", "none", "failed"), ("none", "rust-std", "failed")):
+            with self.subTest(blocked=blocked, broken=broken):
+                # What a power cut left behind.
+                (self.tmp / "installed").write_text("" if installed != "failed" else "rustc\n")
                 result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={
-                    "PATH": os.environ["PATH"], "HOME": str(self.tmp), "BLOCKED": blocked})
+                    "PATH": os.environ["PATH"], "HOME": str(self.tmp), "BLOCKED": blocked, "BROKEN": broken})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(((self.tmp / "installed").read_text() + result.stdout).split(), installed.split())
 

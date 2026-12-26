@@ -74,9 +74,9 @@ them already installed, so the PC gets them from the USB drive.
 - A release has the layer as a file of about 1.3 GB. `layer.sha256` in the release has its
   checksum. A wrong file stops the build.
 - The layer only saves time. First boot runs the same package steps with and without it,
-  and gets what is newer. A Git clone has no layer, and neither has a build that could
-  not download it. Then `build.sh` puts only the newer kernel on the ISO, and the PC
-  downloads the rest.
+  and gets what is newer, except for Rust, which stays at the version of the layer. A Git
+  clone has no layer, and neither has a build that could not download it. Then `build.sh`
+  puts only the newer kernel on the ISO, and the PC downloads the rest.
 - It has the packages from Ubuntu, the GitHub CLI, Tailscale and Rust. Chrome and the agents
   come from their makers at the first start.
 - The package names are in `root/usr/local/lib/t3os/packages.sh`, for first boot and for
