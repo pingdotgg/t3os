@@ -116,7 +116,8 @@ class CommandTests(unittest.TestCase):
     def run_command(self, *args, stdin=""):
         """(exit code, everything it printed)"""
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["t3os", *args]), mock.patch.object(sys, "stdin", io.StringIO(stdin)), \
+        stdin = io.TextIOWrapper(io.BytesIO(stdin if isinstance(stdin, bytes) else stdin.encode()), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["t3os", *args]), mock.patch.object(sys, "stdin", stdin), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = t3os.main()
         return code, out.getvalue()
@@ -288,6 +289,14 @@ class FeedbackTests(CommandTests):
         self.assertEqual(actual, "$ systemctl --user status t3os-spaced\n● failed\n    Dec 21 02:34:02 box python3[812]: "
                                  "open ~/Code/[redacted]\n\nWi-Fi: [redacted]\n```\nInvalid geometry")
         self.assertIn(f"````text\n{actual}\n````", out)
+
+    def test_a_log_that_is_cut_in_the_middle_of_a_character_still_makes_a_draft(self):
+        log = "● t3os-spaced.service\nfailed ●\n".encode()[1:-2]
+        code, out = self.run_command("feedback", "bug", "--area", "screens", "--expected", "x", "--actual", "-", stdin=log)
+        self.assertEqual(code, 0, out)
+        actual = t3os.read_drafts()[0]["report"]["actual"]
+        self.assertIn(" t3os-spaced.service\nfailed ", actual)
+        self.assertIn("\ufffd", actual)
 
     def test_a_report_at_the_limit_is_sent_whole_and_the_link_stays_short(self):
         full = {name: ("😀 " * limit)[:limit - 1] + "." for name, limit in t3os.LIMITS.items()}

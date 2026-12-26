@@ -453,6 +453,7 @@ checks, before they said yes?
 def draft_report(args: argparse.Namespace) -> None:
     clean = masker()
     if args.actual == "-":
+        sys.stdin.reconfigure(errors="replace")  # `tail -c` can cut a log in the middle of a character
         args.actual = sys.stdin.read()
     texts = {name: clean(tidy(getattr(args, name))) for name in LIMITS}
     for name, value in texts.items():
