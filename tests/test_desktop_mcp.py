@@ -87,6 +87,17 @@ class DesktopMcpTests(unittest.TestCase):
                     self.assertRaisesRegex(RuntimeError, "does not belong"):
                 server.daemon({"op": "list"})
 
+    def test_screen_info_gives_an_ssh_tunnel_when_tailscale_does_not_share_the_screen(self):
+        server = load_server()
+        server.SHARED_DISPLAY = None
+        for reply, tunnel in (({"shared": False}, True), ({"shared": True}, False), ({}, False)):  # {}: an old daemon
+            with self.subTest(reply=reply), mock.patch.object(subprocess, "run") as xdpyinfo, \
+                    mock.patch.object(server, "current", lambda: {"n": 1, "display": ":101", "port": 5911, **reply}):
+                xdpyinfo.return_value.returncode = 0
+                info = server.screen_info()
+                self.assertEqual("ExitOnForwardFailure=yes -L 5911:localhost:5911" in info, tunnel)
+                self.assertEqual("5911 on the tailnet" in info, not tunnel)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -226,7 +226,7 @@ class SpaceDaemonTests(unittest.TestCase):
                     raise FileNotFoundError("tailscale")
                 raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
 
-        self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        self.mocks["subprocess"].SubprocessError = subprocess.SubprocessError
         self.mocks["subprocess"].run.side_effect = run
         spaces = self.space.Spaces()
         for missing in (True, False):
@@ -235,6 +235,20 @@ class SpaceDaemonTests(unittest.TestCase):
                 self.assertEqual((self.by_key / "session").read_text().strip(), self.space.display(n))
                 spaces.destroy(n)
                 self.assertEqual(spaces.live, {})
+
+    def test_the_session_hears_if_tailscale_shares_its_screen(self):
+        def run(cmd, **_):
+            if "--bg" in cmd and error:
+                raise error
+            return mock.Mock(stdout="{}\n")
+
+        self.mocks["subprocess"].SubprocessError = subprocess.SubprocessError
+        self.mocks["subprocess"].run.side_effect = run
+        for error in (None, subprocess.CalledProcessError(1, "tailscale")):  # it fails when nobody is logged in
+            with self.subTest(error=error):
+                session = mock.Mock(rfile=[b'{"op": "create"}\n'], wfile=io.BytesIO())
+                self.space.Session.handle(session)
+                self.assertEqual(json.loads(session.wfile.getvalue())["shared"], error is None)
 
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
