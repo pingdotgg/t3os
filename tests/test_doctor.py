@@ -95,19 +95,28 @@ class DesktopMcpTests(unittest.TestCase):
         self.assertEqual(doctor.screen_desktop_mcp(self.box), (doctor.FAIL, "Codex desktop server: missing screen_info"))
 
     def test_older_python_asks_codex_to_read_the_settings(self):
-        self.config.write_text(self.settings)
-        out = ("desktop\n  enabled: true\n  transport: stdio\n  command: /usr/bin/python3\n"
-               f"  args: {self.script}\n  default_tools_approval_mode: approve\n")
+        self.config.write_text('model_instructions_file="instructions.md"\n' + self.settings)
+        instructions = self.config.parent / "instructions.md"
+        instructions.write_text("Test instructions")
+        cmd = ["codex", "mcp", "get", "desktop", "-c", "model_instructions_file=" + json.dumps(str(instructions))]
+        text = "desktop\n  enabled_tools: screen_info, screenshot\n  default_tools_approval_mode: approve\n"
+        transport = {"command": self.command[0], "args": [self.script]}
         with mock.patch.dict(sys.modules, tomllib=None), mock.patch.object(doctor, "run") as run:
-            run.return_value = (0, out, "")
-            self.assertEqual(doctor.screen_desktop_mcp(self.box)[0], doctor.OK)
-            run.assert_called_once_with(["codex", "mcp", "get", "desktop"], env=mock.ANY)
-            self.assertFalse(Path(run.call_args.kwargs["env"]["CODEX_HOME"]).exists())
-            run.return_value = (0, out + "  enabled_tools: click, screen_info\n", "")
-            self.assertIn("missing screenshot", doctor.screen_desktop_mcp(self.box)[1])
-            run.return_value = (1, "", "Error: failed to load bootstrap configuration")
+            for tools, status in ((["screen_info", "screenshot"], doctor.OK),
+                                  (["screen_info, screenshot"], doctor.FAIL), ([], doctor.FAIL)):
+                with self.subTest(tools=tools):
+                    server = dict(enabled=True, transport=transport, enabled_tools=tools, disabled_tools=None)
+                    run.side_effect = [(0, text, ""), (0, json.dumps(server), "")]
+                    self.assertEqual(doctor.screen_desktop_mcp(self.box)[0], status)
+                    env = run.call_args.kwargs["env"]
+                    self.assertEqual(run.call_args_list, [mock.call(cmd, env=env), mock.call(cmd + ["--json"], env=env)])
+                    self.assertFalse(Path(env["CODEX_HOME"]).exists())
+                    run.reset_mock()
+            run.side_effect = [(0, text, ""), (0, "invalid", "")]
             self.assertIn("could not read Codex settings", doctor.screen_desktop_mcp(self.box)[1])
-            run.return_value = (0, "desktop (disabled)\n", "")
+            run.side_effect = [(1, "", "Error: failed to load bootstrap configuration")]
+            self.assertIn("could not read Codex settings", doctor.screen_desktop_mcp(self.box)[1])
+            run.side_effect = [(0, "desktop (disabled)\n", "")]
             self.assertIn("disabled in Codex", doctor.screen_desktop_mcp(self.box)[1])
 
 

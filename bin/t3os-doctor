@@ -767,19 +767,35 @@ def codex_desktop(box: Box) -> Optional[dict]:
     try:
         import tomllib
     except ImportError:  # Python 3.9 and 3.10. Codex's --json omits the approval mode.
-        # Codex writes state on startup. Keep it out of the user's profile.
+        # Keep startup writes isolated, but resolve instructions in the original profile.
+        cmd = ["codex", "mcp", "get", "desktop"]
+        instructions = toml_top(settings, "model_instructions_file")
+        if instructions and not Path(instructions).is_absolute():
+            path = box.home / ".codex" / instructions
+            cmd.extend(["-c", "model_instructions_file=" + json.dumps(str(path))])
         with tempfile.TemporaryDirectory() as home:
             (Path(home) / "config.toml").write_text(settings, encoding="utf-8")
-            rc, out, err = run(["codex", "mcp", "get", "desktop"], env={**box.env, "CODEX_HOME": home})
+            env = {**box.env, "CODEX_HOME": home}
+            rc, out, err = run(cmd, env=env)
+            if rc != 0:
+                return {} if "No MCP server named" in err else None
+            if out.strip() == "desktop (disabled)":
+                return {"enabled": False}
+            # Display text joins tool names with commas, which can be part of a name.
+            rc, raw, _ = run(cmd + ["--json"], env=env)
         if rc != 0:
-            return {} if "No MCP server named" in err else None
-        if out.strip() == "desktop (disabled)":
-            return {"enabled": False}
-        fields = dict(re.findall(r"^  (\w+): (.*)$", out, re.M))
-        for key in ("enabled_tools", "disabled_tools"):
-            if key in fields:
-                fields[key] = fields[key].split(", ")
-        return {**fields, "enabled": fields.get("enabled") == "true", "args": [fields.get("args")]}
+            return None
+        try:
+            server = json.loads(raw)
+            fields = {**server["transport"], "enabled": server["enabled"]}
+            for key in ("enabled_tools", "disabled_tools"):
+                if server.get(key) is not None:
+                    fields[key] = server[key]
+        except (ValueError, KeyError, TypeError):
+            return None
+        if "  default_tools_approval_mode: approve" in out.splitlines():
+            fields["default_tools_approval_mode"] = "approve"
+        return fields
     try:
         config = tomllib.loads(settings)
         return config.get("mcp_servers", {}).get("desktop", {})
