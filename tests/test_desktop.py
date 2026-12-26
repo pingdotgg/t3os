@@ -71,7 +71,8 @@ class DesktopTests(unittest.TestCase):
             for name in ("xrdb", "feh", "tint2"):
                 (tools / name).write_text("#!/bin/sh\n")
             # Stands in for ImageMagick: the copy is the picture, and a log counts the runs.
-            (tools / "magick").write_text('#!/bin/sh\nfor last; do :; done\ncp "$1" "${last#png:}"\necho run >>"$HOME/runs"\n')
+            (tools / "magick").write_text('#!/bin/sh\nfor last; do :; done\ncp "$1" "${last#png:}"\necho run >>"$HOME/runs"\n'
+                                           'if [ -e "$HOME/next" ]; then mv "$HOME/next" "$1"; fi\n')
             for tool in tools.iterdir():
                 tool.chmod(0o755)
             picture, copy = home / ".config/t3os/wallpaper.png", home / ".cache/t3os/wallpaper.png"
@@ -88,6 +89,12 @@ class DesktopTests(unittest.TestCase):
             os.utime(picture, (1_000_000_000, 1_000_000_000))  # as `mv` and `cp -p` leave an old file
             self.assertEqual(panel(), ("second", 2))
             self.assertEqual(panel(), ("second", 2))
+            (home / "next").write_text("third")  # the picture changes while magick works
+            picture.write_text("second again")
+            os.utime(home / "next", (1_000_000_100, 1_000_000_100))
+            self.assertEqual(panel(), ("second again", 3))
+            self.assertEqual(panel(), ("third", 4))
+            self.assertEqual((panel(), sorted(os.listdir(copy.parent))), (("third", 4), ["wallpaper.png"]))
 
     @unittest.skipIf(sys.version_info < (3, 10), "t3os-space runs only on the box, which has Python 3.14")
     def test_hold_closes_the_connection_on_enter_eof_and_interrupt(self):

@@ -17,8 +17,11 @@ if [ -s "$conf/wallpaper.png" ]; then
   # picture, because a picture that `mv` or `cp -p` puts here can be older than the copy.
   # shellcheck disable=SC3013 # /bin/sh on Ubuntu is dash, and dash has -nt
   if [ ! -e "$image" ] || [ "$image" -nt "$conf/wallpaper.png" ] || [ "$conf/wallpaper.png" -nt "$image" ]; then
-    magick "$conf/wallpaper.png" -resize "$size^" -gravity center -extent "$size" -depth 8 "png:$image.$$" &&
-      touch -r "$conf/wallpaper.png" "$image.$$" && mv -f "$image.$$" "$image"
+    # The date is read first: a picture that changes during the work has another date.
+    touch -r "$conf/wallpaper.png" "$image.$$.date" &&
+      magick "$conf/wallpaper.png" -resize "$size^" -gravity center -extent "$size" -depth 8 "png:$image.$$" &&
+      touch -r "$image.$$.date" "$image.$$" && mv -f "$image.$$" "$image"
+    rm -f "$image.$$.date"
   fi
 elif [ "$1" = main ]; then
   # The version and the name of this PC, in the color that stick/desktop.sh got.
