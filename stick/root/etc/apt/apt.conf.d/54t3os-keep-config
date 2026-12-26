@@ -1,0 +1,3 @@
+// t3os changes some of Ubuntu's config files, such as /etc/issue. When an update brings a
+// new version of one, keep ours. Otherwise dpkg asks, and with no terminal it stops there.
+Dpkg::Options:: "--force-confold";
