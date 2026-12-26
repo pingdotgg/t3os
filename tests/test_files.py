@@ -56,6 +56,11 @@ class FileTests(unittest.TestCase):
             for path in (ROOT / folder).iterdir():
                 self.assertTrue(path.stat().st_mode & 0o100, path)
 
+    def test_ssh_from_ghostty_and_kitty_finds_the_terminal(self):
+        links = (ROOT / "etc/tmpfiles.d/t3os-terminals.conf").read_text()
+        for name in ("ghostty", "kitty"):
+            self.assertIn(f"\nL /etc/terminfo/x/xterm-{name} - - - - /usr/share/terminfo/{name[0]}/{name}\n", links)
+
     def test_every_link_to_this_repo_is_the_right_one(self):
         """With a wrong address, `t3os` and the doctor never see a new release."""
         repo, owners = STICK.parent, {}
