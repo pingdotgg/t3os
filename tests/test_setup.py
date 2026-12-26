@@ -178,6 +178,26 @@ netplan() { echo "$*"; }
             self.assertEqual(actions.count("apply"), 4)
             self.assertNotIn("reboot", actions)
 
+    def test_wifi_that_is_soft_blocked_gets_unblocked_at_every_boot(self):
+        script = (STICK / "root/usr/local/sbin/t3os-wifi").read_text()
+        for path in ("/sys/class", "/etc/t3os", "/etc/netplan"):
+            script = script.replace(path, "." + path)
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder in ("sys/class/net/wlp2s0", "etc/t3os", "etc/netplan"):
+                Path(tmp, folder).mkdir(parents=True)
+            Path(tmp, "etc/t3os/wifi.yaml").write_text("      access-points: {}\n")
+            radios = {"rfkill0": "wlan", "rfkill1": "wlan", "rfkill2": "bluetooth"}
+            for applied in ("apply\n", ""):  # the second boot changes no file
+                for radio, kind in radios.items():
+                    folder = Path(tmp, "sys/class/rfkill", radio)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "type").write_text(kind + "\n")
+                    (folder / "soft").write_text("1\n")
+                out = subprocess.check_output(["sh", "-c", 'udevadm() { :; }\nnetplan() { echo "$*"; }\n' + script], cwd=tmp, text=True)
+                self.assertEqual(out, applied)
+                soft = [Path(tmp, "sys/class/rfkill", radio, "soft").read_text().strip() for radio in radios]
+                self.assertEqual(soft, ["0", "0", "1"])
+
 
 class KernelCheckTests(unittest.TestCase):
     def test_finds_a_crash_of_the_running_kernel_with_any_flags(self):
