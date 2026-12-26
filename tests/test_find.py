@@ -9,12 +9,12 @@ STICK = Path(__file__).resolve().parents[1] / "stick"
 
 MOCKS = {
     "uname": 'echo "$SYSTEM"',
-    "tailscale": """echo '{"Peer":{"a":{"Online":true,"HostName":"box","TailscaleIPs":["100.64.0.8"]}}}'""",
+    "tailscale": """echo '{"Peer":{"a":{"Online":true,"HostName":"box","TailscaleIPs":["198.51.100.8"]}}}'""",
     # Linux asks ip for the route. A Mac asks route for the interface and ipconfig for its address.
     "ip": '[ "$ROUTE" = yes ] || exit 2\necho "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.2"',
     "route": '[ "$ROUTE" = yes ] || exit 1\necho "  interface: en7"',
     "ipconfig": '[ "$2" = en7 ] || exit 1\necho 192.0.2.2',
-    "ssh-keyscan": 'cat >"$T3OS_HOME/asked"\necho "100.64.0.8 ssh-ed25519 $KEY"',
+    "ssh-keyscan": 'cat >"$T3OS_HOME/asked"\necho "198.51.100.8 ssh-ed25519 $KEY"',
 }
 
 
@@ -38,7 +38,7 @@ class FindTests(unittest.TestCase):
         for system in ("Linux", "Darwin"):
             with self.subTest(system):
                 result, asked = self.find(system)
-                self.assertEqual((result.returncode, result.stdout), (0, "100.64.0.8 tailscale box\n"))
+                self.assertEqual((result.returncode, result.stdout), (0, "198.51.100.8 tailscale box\n"))
                 self.assertEqual(len(asked), 254)
                 self.assertIn("192.0.2.1", asked)
                 self.assertNotIn("192.0.2.2", asked)
@@ -47,13 +47,13 @@ class FindTests(unittest.TestCase):
         for system in ("Linux", "Darwin"):
             with self.subTest(system):
                 result, asked = self.find(system, route="no")
-                self.assertEqual((result.returncode, result.stdout), (0, "100.64.0.8 tailscale box\n"))
-                self.assertEqual(asked, ["100.64.0.8"])
+                self.assertEqual((result.returncode, result.stdout), (0, "198.51.100.8 tailscale box\n"))
+                self.assertEqual(asked, ["198.51.100.8"])
 
     def test_rejects_another_host_key_without_a_route(self):
         result, asked = self.find("Linux", route="no", key="OTHER")
         self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertEqual(asked, ["100.64.0.8"])
+        self.assertEqual(asked, ["198.51.100.8"])
         self.assertIn("no t3os box yet", result.stderr)
 
 
