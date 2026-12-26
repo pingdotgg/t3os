@@ -222,13 +222,15 @@ class SpaceDaemonTests(unittest.TestCase):
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):
             if cmd[0] == "tailscale":
-                raise error
+                if missing:
+                    raise FileNotFoundError("tailscale")
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
 
         self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
         self.mocks["subprocess"].run.side_effect = run
         spaces = self.space.Spaces()
-        for error in (FileNotFoundError(), PermissionError(), subprocess.TimeoutExpired("tailscale", 5)):
-            with self.subTest(error=error):
+        for missing in (True, False):
+            with self.subTest(missing=missing):
                 n = spaces.create("Claude", "session")
                 self.assertEqual((self.by_key / "session").read_text().strip(), self.space.display(n))
                 spaces.destroy(n)

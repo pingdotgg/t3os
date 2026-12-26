@@ -273,7 +273,7 @@ def screen_info() -> str:
     if SHARED_DISPLAY:
         return f"Shared screen DISPLAY={SHARED_DISPLAY}."
     s = current()
-    d, port = s["display"], s["port"]
+    d, host, port = s["display"], os.uname().nodename, s["port"]
     try:
         probe = subprocess.run(["xdpyinfo", "-display", d], capture_output=True, timeout=2)
     except subprocess.TimeoutExpired:
@@ -282,10 +282,10 @@ def screen_info() -> str:
         raise RuntimeError(f"Cannot connect to private screen {d}.")
     shell = f'Run `echo "$DISPLAY"` in the next shell. If it differs, prefix GUI commands with DISPLAY={d}.'
     if shared_on_tailnet(port):
-        watch = f"To watch: vnc://{os.uname().nodename}:{port} on the tailnet (without one, SSH tunnel to port {port})"
+        watch = f"To watch: vnc://{host}:{port} on the tailnet (without one, SSH tunnel to port {port})"
     else:
         watch = ("Could not confirm Tailscale sharing. To watch, use an SSH tunnel "
-                 f"(`ssh -o ExitOnForwardFailure=yes -L {port}:localhost:{port} <name>`, then `vnc://localhost:{port}`)")
+                 f"(`ssh -o ExitOnForwardFailure=yes -L {port}:localhost:{port} {host}`, then `vnc://localhost:{port}`)")
     return told(f"Private screen: space {s['n']}, DISPLAY={d}. {shell} {watch}, or t3os on the "
                 f"main screen. The screen stops when this session ends.")
 
