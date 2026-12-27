@@ -20,7 +20,6 @@ desktop.sh registers it for each agent:
 """
 
 import base64
-import inspect
 import json
 import os
 import re
@@ -30,7 +29,6 @@ import subprocess
 import sys
 import threading
 import time
-import uuid
 
 SHARED_DISPLAY = os.environ.get("T3OS_DISPLAY")
 SPACES = "/tmp/t3os-spaces"
@@ -210,7 +208,7 @@ def spawn(args: list[str]) -> str:
         return ""
     display()
     with lock:
-        unit = f"t3os-space-{space['n']}-{uuid.uuid4().hex[:8]}.service"
+        unit = f"t3os-space-{space['n']}-{os.urandom(4).hex()}.service"
         daemon({"op": "run", "argv": args, "cwd": folder(), "unit": unit})
     return unit
 
@@ -261,13 +259,16 @@ def tool(fn):
     """Registers fn as an MCP tool. Its docstring is the description, and its
     typed parameters are the input schema."""
     types = {int: "integer", float: "number", str: "string"}
-    params = inspect.signature(fn).parameters.values()
+    # Every idle agent session keeps this server open, so it does not load inspect.
+    # Tools take ordinary named arguments, with optional arguments last.
+    params = fn.__code__.co_varnames[:fn.__code__.co_argcount]
+    required = len(params) - len(fn.__defaults__ or ())
     TOOLS[fn.__name__] = (fn, {
         "name": fn.__name__,
-        "description": inspect.cleandoc(fn.__doc__ or ""),
+        "description": "\n".join(line.strip() for line in (fn.__doc__ or "").splitlines()),
         "inputSchema": {"type": "object",
-                        "properties": {p.name: {"type": types[p.annotation]} for p in params},
-                        "required": [p.name for p in params if p.default is inspect.Parameter.empty]},
+                        "properties": {name: {"type": types[fn.__annotations__[name]]} for name in params},
+                        "required": list(params[:required])},
     })
     return fn
 
