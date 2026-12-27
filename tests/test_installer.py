@@ -549,3 +549,31 @@ class DevToolsTests(unittest.TestCase):
         missing = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("  MISS")]
         self.assertEqual(missing, ["playwright-chromium"], result.stdout + result.stderr)
         self.assertNotIn("All common tools present.", result.stdout)
+
+
+class AgentUpdateTests(unittest.TestCase):
+    def update(self, *tools):
+        """Runs the hourly job with stand-ins for these tools. Returns its result and their calls."""
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir, log = Path(tmp, ".local/bin"), Path(tmp, "log")
+            bin_dir.mkdir(parents=True)
+            for name in (*tools, "curl"):
+                script = f'#!/bin/sh\necho "{name} $*" >>{log}\n'
+                if name == "curl":
+                    script += f"echo 'echo installer $CODEX_NON_INTERACTIVE >>{log}'\n"
+                Path(bin_dir, name).write_text(script)
+                Path(bin_dir, name).chmod(0o755)
+            result = subprocess.run(["bash", str(STICK / "root/usr/local/bin/t3os-update-agents")],
+                                    env={"HOME": tmp}, text=True, capture_output=True)
+            return result, log.read_text().splitlines()
+
+    def test_the_hourly_update_leaves_the_codex_server_alone(self):
+        result, calls = self.update("codex", "claude")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["curl -fsSL https://chatgpt.com/codex/install.sh", "installer 1",
+                                 "claude install latest", "codex --version", "claude --version"])
+
+    def test_the_hourly_update_does_not_bring_back_a_removed_codex(self):
+        result, calls = self.update("claude")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(calls, ["claude install latest", "claude --version"])
