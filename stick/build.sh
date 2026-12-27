@@ -305,8 +305,13 @@ python3 - "$here/autoinstall.yaml" "$user" "${T3OS_NAME:-$user}" "$zone" "$hash"
 import json, sys
 path, user, name, zone, hash = sys.argv[1:]
 text = open(path).read()
-for k, v in {"@USER@": json.dumps(user), "@NAME@": json.dumps(name), "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
+# The installer's YAML parser breaks an emoji that is written as two JSON escapes, so
+# escape only what YAML rejects or reads as a space, as for the Wi-Fi names below.
+escapes = {n: f"\\u{n:04x}" for n in (*range(0x7f, 0xa0), 0xfffe, 0xffff)}
+realname = json.dumps(name, ensure_ascii=False).translate(escapes)
+for k, v in {"@USER@": json.dumps(user), "@NAME@": realname, "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
     text = text.replace(k, v)
+sys.stdout.reconfigure(encoding="utf-8")
 print(text, end="")
 PY
 

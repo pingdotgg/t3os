@@ -2,6 +2,8 @@
 import os
 import re
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -75,7 +77,18 @@ PATH=/nonexistent
             Path(tmp, "test").touch()
             Path(tmp, ".cache/t3os-0.0.1-alpha-67b8cca.iso" if built else "image").write_bytes(b"iso")
             args = [expected] if expected else []
-            result = subprocess.run(["bash", "-c", mocks + script, "flash", disk, *args],
+            # Non-interactive bash cannot trap signals that were ignored on entry
+            # (such as SIGHUP under nohup or agent runners), so restore default
+            # handlers before execing bash without fork/preexec_fn.
+            bash = shutil.which("bash") or "bash"
+            cmd = [
+                sys.executable, "-S", "-c",
+                "import os, signal, sys;"
+                " [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)];"
+                " os.execvp(sys.argv[1], sys.argv[1:])",
+                bash, "-c", mocks + script, "flash", disk, *args,
+            ]
+            result = subprocess.run(cmd,
                                     cwd=tmp, env={"scenario": scenario, "system": system, "ISO": "" if built else "image"},
                                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                     start_new_session=True)
@@ -112,6 +125,15 @@ PATH=/nonexistent
             for case in ("INT", "HUP", "TERM"):
                 with self.subTest(system=system, case=case):
                     self.assertNotEqual(self.flash(case, system=system).returncode, 0)
+
+    def test_a_hup_stop_works_when_the_runner_ignores_sighup(self):
+        previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        try:
+            for system in ("Linux", "Darwin"):
+                with self.subTest(system=system):
+                    self.assertNotEqual(self.flash("HUP", system=system).returncode, 0)
+        finally:
+            signal.signal(signal.SIGHUP, previous)
 
     def test_a_closed_terminal_stops_the_write(self):  # even when dd gets no signal
         text = (STICK / "flash.sh").read_text()
