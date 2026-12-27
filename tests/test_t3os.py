@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import socket
 import sys
 import tarfile
@@ -201,6 +202,20 @@ class ReleaseTests(CommandTests):
                     self.assertEqual(code, 0, out)
                     self.assertIn(f"The file of release 0.0.2 could not be saved: {problem}.", out)
                     self.assertIn("rom t3os 0.0.1 (aaaaaaa)", out)
+
+    def test_a_withdrawn_release_in_a_cache_that_cannot_be_written_is_not_used(self):
+        denied = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        for cached, expected in ((NEXT, OLD), (NEW._replace(commit="d" * 40), OLD), (NEW, NEW)):
+            with self.subTest(cached=cached):
+                shutil.rmtree(self.tmp / "cache", ignore_errors=True)
+                self.publish(cached)
+                self.run_command("guide")
+                self.publish(NEXT if cached == NEW else NEW)
+                with mock.patch.object(Path, "write_bytes", side_effect=denied), \
+                        mock.patch.object(Path, "unlink", side_effect=denied):
+                    out = self.run_command("guide", "catches")[1]
+                self.assertIn("could not be saved: Permission denied.", out)
+                self.assertIn(f"From t3os {expected}.", out)
 
     def test_a_new_release_can_add_a_topic(self):
         self.publish(NEW, **{"docs/guide.txt": "# note\nfans  docs/fans.md  Loud fans\n", "docs/fans.md": "clean them"})
