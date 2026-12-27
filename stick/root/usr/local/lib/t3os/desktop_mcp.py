@@ -318,7 +318,8 @@ def screenshot():
     pixel coordinates of this image. The bar at the bottom names the open
     windows. The one with a pink line gets the keys that you type."""
     s = None if SHARED_DISPLAY else current()
-    image = Image(run("import", "-window", "root", "png:-"))
+    # The default level (7) takes more CPU time than the rest of the screenshot. Level 1 gives the same pixels.
+    image = Image(run("import", "-window", "root", "-define", "png:compression-level=1", "png:-"))
     if s is None:
         return image
     d = s["display"]

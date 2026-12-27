@@ -519,6 +519,45 @@ class SweepTests(unittest.TestCase):
             self.assertEqual(found, {"app > app", "tmux: server > app", f"{long} > {long}"})
             self.assertEqual(set(space.on_display(n, kept=True)), set(pids))
 
+    def test_finds_session_parent_loops_and_screen_suffixes_without_partial_matches(self):
+        space = load_space()
+        n = 2000 + os.getpid()
+        key = f"session-{os.getpid()}"
+        disp = space.display(n)
+        with tempfile.TemporaryDirectory() as tmp:
+            # Chain: claude (key) -> loop (key) -> timeout (key) -> app (key, DISPLAY=:N.0)
+            script = Path(tmp, "chain")
+            script.write_text(
+                'echo $$; name=$1; shift\n'
+                'if [ $# -gt 0 ]; then\n'
+                '  if [ "$1" = app ]; then export DISPLAY="$TARGET_DISPLAY"; fi\n'
+                '  "${0%/*}/$1" "$0" "$@"\n'
+                'else\n'
+                '  read -r _\n'
+                'fi; :\n'
+            )
+            for exe in ("claude", "loop", "timeout", "app", "decoy"):
+                shutil.copy(shutil.which("bash"), Path(tmp, exe))
+            chain = subprocess.Popen(
+                [Path(tmp, "claude"), script, "claude", "loop", "timeout", "app"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                env={"CLAUDE_CODE_SESSION_ID": key, "TARGET_DISPLAY": f"{disp}.0"},
+            )
+            self.addCleanup(chain.communicate)
+            roles = {int(chain.stdout.readline()): role for role in ("claude", "loop", "timeout", "app")}
+            # Decoys with prefix/suffix traps on DISPLAY must not match.
+            for env in ({"FOO_DISPLAY": disp}, {"DISPLAY": f"{disp}0"}, {"DISPLAY": f"{disp}.00"}):
+                decoy = subprocess.Popen(
+                    [Path(tmp, "decoy"), script, "decoy"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
+                )
+                self.addCleanup(decoy.communicate)
+                decoy.stdout.readline()
+            found = {roles[pid] for pid in space.on_display(n, key=key)}
+            self.assertEqual(found, {"app", "loop"})
+            # Without the session key, only the app with DISPLAY is returned.
+            self.assertEqual({roles[pid] for pid in space.on_display(n)}, {"app"})
+
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
 class SilentViewerTests(unittest.TestCase):

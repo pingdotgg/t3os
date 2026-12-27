@@ -193,14 +193,23 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
 
 ### NVIDIA graphics cards have no driver
 
-- **You see:** programs cannot use the card. After you install the driver,
+- **You see:** programs cannot use the card. After you install only the driver,
   `modinfo nvidia` still says `Module nvidia not found`.
 - **Check:** `lspci -nn | grep -i nvidia` prints a line, and `uname -r` starts with 7.3.
-- **Do:** run `sudo apt-get install -y nvidia-driver-620-open`, and then
-  [use Linux 7.0](#use-linux-70-instead-of-73). The driver builds only for that kernel.
-- **Open:** the driver needs the headers of Linux 7.3. They need `libssl4`, which Ubuntu
-  26.04 does not have. Nobody has tested this with a real card, or with Secure Boot on.
-  Ubuntu can then ask you to confirm a key on the PC's own screen.
+- **Do:** install the driver together with Ubuntu's ready-made modules for Linux 7.0 and 7.3:
+
+  ```sh
+  sudo apt-get update
+  sudo apt-get install -y linux-modules-nvidia-620-open-generic linux-modules-nvidia-620-open-generic-hwe-26.04-edge nvidia-driver-620-open && sudo reboot
+  ```
+
+  This driver is for GTX 16, RTX 20 and newer cards. For GTX 750, GTX 9 and GTX 10 cards,
+  write `580` in place of `620-open` in all three package names.
+
+  An automatic update can bring a kernel before its modules. Run this again, and if
+  `modinfo nvidia` still fails, try later. Until then,
+  [use Linux 7.0](#use-linux-70-instead-of-73).
+- **Open:** nobody has tested this with a real card, or with Secure Boot on.
 
 ### Some Broadcom Wi-Fi cards have no driver
 
@@ -210,7 +219,7 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   line with `Kernel driver in use`.
 - **Do:** use Ethernet. Or run `sudo apt-get install -y broadcom-sta-dkms`, and then
   [use Linux 7.0](#use-linux-70-instead-of-73).
-- **Open:** the same reason as NVIDIA. Nobody has tested this with a real card.
+- **Open:** the driver may not build for Linux 7.3. Nobody has tested this with a real card.
 
 ### A browser does not start inside `bwrap`
 
