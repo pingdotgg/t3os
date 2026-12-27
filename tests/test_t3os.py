@@ -203,6 +203,14 @@ class ReleaseTests(CommandTests):
                     self.assertIn(f"The file of release 0.0.2 could not be saved: {problem}.", out)
                     self.assertIn("rom t3os 0.0.1 (aaaaaaa)", out)
 
+    def test_a_failed_download_is_not_a_failed_save(self):
+        self.publish(NEW)
+        del self.server.files["/releases/download/v0.0.2/t3os.tar.gz"]
+        with mock.patch.object(t3os, "CACHE", Path("/dev/null/x")):
+            code, out = self.run_command("guide", "catches")
+        self.assertEqual(code, 0, out)
+        self.assertIn("The file of release 0.0.2 did not download. From t3os 0.0.1 (aaaaaaa).", out)
+
     def test_a_withdrawn_release_in_a_cache_that_cannot_be_written_is_not_used(self):
         denied = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
         for cached, expected in ((NEXT, OLD), (NEW._replace(commit="d" * 40), OLD), (NEW, NEW)):

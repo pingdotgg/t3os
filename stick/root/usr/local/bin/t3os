@@ -157,20 +157,21 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
         if current.release != newest:
             part = path.with_suffix(f".{os.getpid()}")
             status, body = curl(f"{RELEASES}/download/v{newest.version}/t3os.tar.gz", 20)
-            try:
-                CACHE.mkdir(parents=True, exist_ok=True)
-                part.write_bytes(body if status == 200 else b"")
-                if tarball(part).release == newest:
-                    part.replace(path)
-                    current = tarball(path)
-                else:
-                    part.unlink()
-                    note = (f"The file of release {newest.version} did not download. " if status != 200 else
-                            f"The file of release {newest.version} does not match its VERSION, so it was not used. ")
-            except OSError as error:  # a full disk, or a sandbox that cannot write here
-                with contextlib.suppress(OSError):
-                    part.unlink()
-                note = f"The file of release {newest.version} could not be saved: {error.strerror}. "
+            note = f"The file of release {newest.version} did not download. "
+            if status == 200:
+                try:
+                    CACHE.mkdir(parents=True, exist_ok=True)
+                    part.write_bytes(body)
+                    if tarball(part).release == newest:
+                        part.replace(path)
+                        current = tarball(path)
+                    else:
+                        part.unlink()
+                        note = f"The file of release {newest.version} does not match its VERSION, so it was not used. "
+                except OSError as error:  # a full disk, or a sandbox that cannot write here
+                    with contextlib.suppress(OSError):
+                        part.unlink()
+                    note = f"The file of release {newest.version} could not be saved: {error.strerror}. "
         prune_guides(newest, keep_older=current.release != newest)
         if current.release == newest:
             return current, ""
