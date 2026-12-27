@@ -490,6 +490,13 @@ def daemon() -> None:
     if os.path.exists(SOCK):
         os.remove(SOCK)
     threading.Thread(target=keep_awake, args=(MAIN_PORT, True), daemon=True).start()
+
+    def terminate(signum, frame):
+        # A restart would close every screen, including those waiting for their session.
+        # Exit immediately so no worker can start a screen after the check.
+        os._exit(0 if SPACES.live else os.EX_TEMPFAIL)
+
+    signal.signal(signal.SIGTERM, terminate)
     with Server(SOCK, Session) as server:
         os.chmod(SOCK, 0o600)
         server.serve_forever()

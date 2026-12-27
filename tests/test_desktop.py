@@ -464,6 +464,18 @@ class SpaceDaemonTests(unittest.TestCase):
         spaces.destroy(second)  # also does what failed for the first
         self.assertEqual(shared, {})
 
+    def test_sigterm_requests_a_restart_only_without_screens(self):
+        with mock.patch.object(self.space, "Server"), mock.patch.object(self.space.signal, "signal") as install, \
+                mock.patch.object(self.space.os, "chmod"), mock.patch.object(self.space.os, "_exit") as exit_now:
+            self.space.daemon()
+            sig, terminate = install.call_args.args
+            self.assertEqual(sig, self.space.signal.SIGTERM)
+            terminate(sig, None)
+            exit_now.assert_called_once_with(os.EX_TEMPFAIL)
+            self.space.SPACES.live[1] = "agent"
+            terminate(sig, None)
+            exit_now.assert_called_with(0)
+
     def test_the_daemon_starts_after_a_power_cut_and_forgets_only_its_old_screens(self):
         self.by_key.mkdir()
         (self.by_key / "cut").touch()  # the power went before the text was on the disk
@@ -471,7 +483,8 @@ class SpaceDaemonTests(unittest.TestCase):
         (self.by_key / "waiting.4").write_text(":104\n")
         chrome = self.home / ".cache/t3os/spaces/3/chrome"
         chrome.mkdir(parents=True)
-        with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"):
+        with mock.patch.object(self.space, "Server") as server, mock.patch.object(self.space.os, "chmod"), \
+                mock.patch.object(self.space.signal, "signal"):
             self.space.daemon()
         server.return_value.__enter__.return_value.serve_forever.assert_called_once()
         # Not :101 to :140, because tests that run under xvfb-run use those too.
