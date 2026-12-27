@@ -1,6 +1,7 @@
 """Tests for the `t3os` command. A local server stands in for GitHub and for the feedback intake."""
 
 import contextlib
+import errno
 import http.server
 import importlib.machinery
 import importlib.util
@@ -188,6 +189,18 @@ class ReleaseTests(CommandTests):
         self.assertIn("does not match its VERSION", out)
         self.assertIn("advice from 0.0.1", out)
         self.assertEqual(list((self.tmp / "cache").glob("*.gz")), [])
+
+    def test_a_cache_that_cannot_be_written_does_not_stop_the_guide(self):
+        self.publish(NEW)
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        for problem, patch in (("No space left on device", mock.patch.object(Path, "write_bytes", side_effect=full)),
+                               ("Not a directory", mock.patch.object(t3os, "CACHE", Path("/dev/null/x")))):
+            for command in (("guide", "catches"), ("update",)):
+                with self.subTest(problem=problem, command=command), patch:
+                    code, out = self.run_command(*command)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn(f"The file of release 0.0.2 could not be saved: {problem}.", out)
+                    self.assertIn("rom t3os 0.0.1 (aaaaaaa)", out)
 
     def test_a_new_release_can_add_a_topic(self):
         self.publish(NEW, **{"docs/guide.txt": "# note\nfans  docs/fans.md  Loud fans\n", "docs/fans.md": "clean them"})
