@@ -71,9 +71,10 @@ name=t3os-$version${release_stage:+-$release_stage}-${commit:0:7}
 [[ $modified == false ]] || name+=-modified
 out=${OUT_ISO:-$cache/$name.iso}
 
-# check_sha 256|512 reads "<hash>  <file>". Fedora has no shasum, older macOS no sha256sum.
+# check_sha 256|512 reads "<hash>  <file>". The coreutils tools are about 4 times faster than
+# shasum, and Fedora has no shasum. The sha256sum of macOS does not know --quiet.
 check_sha() {
-  if command -v shasum >/dev/null; then shasum -a "$1" -c --quiet; else "sha$1sum" -c --quiet; fi
+  if [[ $("sha$1sum" --version 2>/dev/null) == *coreutils* ]]; then "sha$1sum" -c --quiet; else shasum -a "$1" -c --quiet; fi
 }
 
 # download <url> <file> <sha256>: goes on where it stopped, also after a dropped or stuck
