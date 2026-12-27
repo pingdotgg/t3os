@@ -137,6 +137,16 @@ class DesktopTests(unittest.TestCase):
                 labels = [i.get("label") for i in ET.fromstring(out.getvalue()).iter("item")]
                 self.assertEqual(labels, [first, "Browser", "Terminal"])
 
+    @unittest.skipIf(sys.version_info < (3, 10), "t3os-space runs only on the box, which has Python 3.14")
+    def test_the_menu_works_without_the_folder_of_the_screens(self):
+        space = load_space()
+        with tempfile.TemporaryDirectory() as tmp, io.StringIO() as out, redirect_stdout(out), \
+                mock.patch.object(sys, "argv", ["t3os-space", "menu"]), \
+                mock.patch.object(space, "DIR", f"{tmp}/t3os-spaces"):
+            space.main()  # own_dir stops with SystemExit, not OSError
+            labels = [i.get("label") for i in ET.fromstring(out.getvalue()).iter("item")]
+        self.assertEqual(labels, ["None right now", "Browser", "Terminal"])
+
     def test_chrome_fills_the_screen_unless_the_caller_sets_a_size(self):
         script = (ROOT / "usr/local/bin/google-chrome").read_text().replace("exec /usr/bin/google-chrome-stable", "echo")
         def run(*args, display=":101"):

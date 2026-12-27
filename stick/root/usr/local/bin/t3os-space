@@ -531,7 +531,7 @@ def main() -> None:
                     f"<command>{command}</command></action></item>")
         try:
             screens = [item(f"{n}  {label}", f"t3os-space view {n}") for n, label in live().items()]
-        except OSError:  # the daemon is not running. The rest of the menu still works.
+        except (OSError, SystemExit):  # the daemon is not running. The rest of the menu still works.
             screens = []
         print("<openbox_pipe_menu>", '<separator label="Agent screens"/>',
               *(screens or ['<item label="None right now"/>']), "<separator/>",
