@@ -287,8 +287,9 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
 - **You see:** the PC looks offline in T3 Code, but SSH works.
 - **Check:** `t3 connect status` says `missing from public DNS`.
 - **Do:** wait. T3 Code 0.1.18 and newer repairs this by itself: it asks for the address
-  again after 5 minutes, and it can take 30 more to appear everywhere. If `t3 --version`
-  shows an older one, run `t3 update` and let it restart T3 Code.
+  again after 5 minutes, and it can take 30 more to appear everywhere. If it stays away, turn
+  T3 Connect off and on in Settings. If `t3 --version` shows an older version, run
+  `t3 update --yes`. This restarts T3 Code and stops running agent turns.
 - **Open:** nobody knows yet why the address disappears.
 
 ### The PC leaves your tailnet after 180 days
