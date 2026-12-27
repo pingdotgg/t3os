@@ -116,13 +116,30 @@ class CommandTests(unittest.TestCase):
     def run_command(self, *args, stdin=""):
         """(exit code, everything it printed)"""
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["t3os", *args]), mock.patch.object(sys, "stdin", io.StringIO(stdin)), \
+        stdin = io.TextIOWrapper(io.BytesIO(stdin if isinstance(stdin, bytes) else stdin.encode()), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["t3os", *args]), mock.patch.object(sys, "stdin", stdin), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = t3os.main()
         return code, out.getvalue()
 
     def lines(self):
         return t3os.history()[0]
+
+
+class FailedChecksTests(unittest.TestCase):
+    def test_a_doctor_without_a_result_is_not_a_healthy_pc(self):
+        def result(**host):
+            return json.dumps([{"name": "local", "checks": {}, **host}])
+        checks = {"limits.disk": {"status": "FAIL", "detail": ""}, "boot.kernel": {"status": "OK", "detail": ""}}
+        for expected, out in (
+                (["limits.disk"], result(checks=checks)),
+                ([], result(checks={"boot.kernel": checks["boot.kernel"]})),
+                (["doctor.run"], result(error="no answer after 75s")),
+                (["doctor.run"], ""),
+                (["doctor.run"], t3os.subprocess.TimeoutExpired("t3os-doctor", 90))):
+            done = out if isinstance(out, Exception) else [t3os.subprocess.CompletedProcess([], 1, out, "")]
+            with self.subTest(out=out), mock.patch.object(t3os.subprocess, "run", side_effect=done):
+                self.assertEqual(t3os.failed_checks(), expected)
 
 
 class ReleaseTests(CommandTests):
@@ -289,6 +306,14 @@ class FeedbackTests(CommandTests):
                                  "open ~/Code/[redacted]\n\nWi-Fi: [redacted]\n```\nInvalid geometry")
         self.assertIn(f"````text\n{actual}\n````", out)
 
+    def test_a_log_that_is_cut_in_the_middle_of_a_character_still_makes_a_draft(self):
+        log = "● t3os-spaced.service\nfailed ●\n".encode()[1:-2]
+        code, out = self.run_command("feedback", "bug", "--area", "screens", "--expected", "x", "--actual", "-", stdin=log)
+        self.assertEqual(code, 0, out)
+        actual = t3os.read_drafts()[0]["report"]["actual"]
+        self.assertIn(" t3os-spaced.service\nfailed ", actual)
+        self.assertIn("\ufffd", actual)
+
     def test_a_report_at_the_limit_is_sent_whole_and_the_link_stays_short(self):
         full = {name: ("😀 " * limit)[:limit - 1] + "." for name, limit in t3os.LIMITS.items()}
         code, out, [name] = self.draft(**full)
@@ -319,6 +344,9 @@ class UpdateTests(CommandTests):
         _, out = self.run_command("update")
         self.assertIn("This PC runs it", out)
         self.assertNotIn("steps", out)
+        self.server.files = {}
+        self.assertIn("steps from 0.0.1", self.run_command("update")[1].splitlines())
+        self.assertIn("advice from 0.0.1", self.run_command("guide", "catches")[1].splitlines())
 
     def test_start_checks_the_commit_that_the_agent_reviewed(self):
         self.publish(NEW)

@@ -27,6 +27,21 @@ class TimeTests(unittest.TestCase):
                 run.assert_called_once_with(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=3)
 
 
+class LidTests(unittest.TestCase):
+    def test_a_lid_setting_with_a_hyphen_is_named(self):
+        box = object.__new__(doctor.Box)
+        box.linux, box.laptop = True, True
+        for values, expected in (
+                (("suspend-then-hibernate", "", "hybrid-sleep"),
+                 (doctor.FAIL, "lid close does something: HandleLidSwitch=suspend-then-hibernate, "
+                               "HandleLidSwitchDocked=hybrid-sleep")),
+                (("ignore", "", "ignore"), (doctor.OK, "lid close ignored")),
+                ((None, "ignore", "ignore"), (doctor.FAIL, "lid close does something: HandleLidSwitch=unknown"))):
+            replies = [(1, "", "") if value is None else (0, f's "{value}"\n', "") for value in values]
+            with self.subTest(values=values), mock.patch.object(doctor, "run", side_effect=replies):
+                self.assertEqual(doctor.boot_lid(box), expected)
+
+
 class VncTests(unittest.TestCase):
     def test_the_managed_screen_needs_a_password_even_when_listening(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(doctor, "run") as run, \
@@ -96,6 +111,16 @@ class OrphanTests(unittest.TestCase):
                 return doctor.jobs_orphans(None)
         self.assertEqual(orphans("11")[0], doctor.OK)
         self.assertEqual(orphans("11", "12", "13"), (doctor.WARN, "2 orphan dev servers, oldest 2 days"))
+
+    def test_a_tmux_or_screen_session_with_a_dev_server_is_not_an_orphan(self):
+        for args, status in (("tmux new-session -d -s web pnpm dev", doctor.OK),
+                             ("/usr/bin/tmux -L work new -d python3 -m http.server", doctor.OK),
+                             ("SCREEN -dmS web pnpm dev", doctor.OK),
+                             ("node /srv/tmux vite", doctor.WARN)):
+            with self.subTest(args=args), \
+                    mock.patch.object(doctor, "run", return_value=(0, f"13 1 2-00:00:00 {args}\n", "")), \
+                    mock.patch.object(doctor, "read", return_value="0::/user.slice/session-4.scope\n"):
+                self.assertEqual(doctor.jobs_orphans(None)[0], status)
 
     def test_a_program_that_only_reads_a_vite_log_is_not_a_dev_server(self):
         for args, status in (("tail -f /tmp/build.log", doctor.OK), ("tail -f /tmp/vite.log", doctor.OK),
@@ -266,6 +291,17 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(doctor.toml_top(text, "approval_policy"), "never")
         self.assertIsNone(doctor.toml_top("approval_policy = 'never\"", "approval_policy"))
 
+    def test_toml_top_ignores_examples_in_multiline_strings(self):
+        for quotes in ("'''", '"""'):
+            with self.subTest(quotes=quotes):
+                text = (f"# Example using {quotes}\n"
+                        f"developer_instructions = {quotes}\n"
+                        'An escaped quote: \\"""\n'
+                        "approval_policy = 'never'\n[example]\n"
+                        f"{quotes}\nsandbox_mode = 'workspace-write'\n")
+                self.assertIsNone(doctor.toml_top(text, "approval_policy"))
+                self.assertEqual(doctor.toml_top(text, "sandbox_mode"), "workspace-write")
+
     def test_snapper_subvolumes(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "root").write_text('SUBVOLUME="/"\nFSTYPE="btrfs"\n')
@@ -332,6 +368,21 @@ class ParserTests(unittest.TestCase):
         error = doctor.mask({"name": "octocat@attic-pc", "error": "octocat@attic-pc: Permission denied (publickey).",
                              "checks": {}}, 2)["error"]
         self.assertEqual(error, "USER@box2: Permission denied (publickey).")
+
+    def test_the_host_name_behind_an_ssh_alias_is_not_shared(self):
+        for error, expected in (
+                ("ssh: Could not resolve hostname attic-pc.smithfamily.example: Name or service not known",
+                 "ssh: Could not resolve hostname box1: Name or service not known"),
+                ("ssh: connect to host attic-pc.local port 22: Connection refused",
+                 "ssh: connect to host box1 port 22: Connection refused"),
+                ("ssh: connect to host 192.0.2.20 port 22: Connection timed out",
+                 "ssh: connect to host box1 port 22: Connection timed out"),
+                ("ssh: Could not resolve hostname host-192.0.2.20.smithfamily.example: Name or service not known",
+                 "ssh: Could not resolve hostname box1: Name or service not known"),
+                ("ssh: Could not resolve hostname name: Name or service not known",
+                 "ssh: Could not resolve hostname box1: Name or service not known"),
+                ("no answer after 75s", "no answer after 75s")):
+            self.assertEqual(doctor.mask({"name": "agents", "error": error, "checks": {}}, 1)["error"], expected)
 
     def test_no_part_of_a_dotted_host_name_is_left(self):
         # The order of a set changes with the hash seed, so one run can pass by luck.

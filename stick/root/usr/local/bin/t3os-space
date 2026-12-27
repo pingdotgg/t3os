@@ -176,19 +176,19 @@ def on_display(n: int, key: str = "", kept: bool = False) -> dict[int, str]:
 
     An agent that the session's agent started has this DISPLAY too, but its own
     screen. So it and all it started are left out, except with `kept`."""
-    want = {f"DISPLAY={display(n)}".encode(), f"DISPLAY={display(n)}.0".encode()}
-    mark = {f"CLAUDE_CODE_SESSION_ID={key}".encode(), f"CODEX_THREAD_ID={key}".encode()} if key else set()
-    envs: dict[int, set[bytes]] = {}
+    want = (f"\0DISPLAY={display(n)}\0".encode(), f"\0DISPLAY={display(n)}.0\0".encode())
+    mark = (f"\0CLAUDE_CODE_SESSION_ID={key}\0".encode(), f"\0CODEX_THREAD_ID={key}\0".encode()) if key else ()
+    envs: dict[int, bytes] = {}
     for pid in map(int, filter(str.isdigit, os.listdir("/proc"))):
         try:
             if pid != os.getpid() and os.stat(f"/proc/{pid}").st_uid == os.getuid():
                 with open(f"/proc/{pid}/environ", "rb") as f:
-                    envs[pid] = set(f.read().split(b"\0"))
+                    envs[pid] = b"\0" + f.read() + b"\0"
         except OSError:  # gone, or not readable
             continue
     found = {}
     for pid, env in envs.items():
-        if want.isdisjoint(env):
+        if not any(item in env for item in want):
             continue
         try:
             # The space's own X server, window manager, and `launch` apps stop with its slice.
@@ -202,10 +202,10 @@ def on_display(n: int, key: str = "", kept: bool = False) -> dict[int, str]:
             except OSError:  # a parent ended just now, so pid has no agent above it any more
                 agent = 0
             # `timeout` passes the signal on, maybe to an agent, and it ends with its command anyway.
-            if not kept and (name(pid) in (TMUX, "timeout") or not want.isdisjoint(envs.get(agent, ()))):
+            if not kept and (name(pid) in (TMUX, "timeout") or any(item in envs.get(agent, b"") for item in want)):
                 continue
             parent, found[pid] = stat(pid)
-            while mark and not mark.isdisjoint(envs.get(parent, ())) and name(parent) not in AGENTS | {TMUX}:
+            while mark and any(item in envs.get(parent, b"") for item in mark) and name(parent) not in AGENTS | {TMUX}:
                 grand, started = stat(parent)
                 if name(parent) != "timeout":
                     found[parent] = started

@@ -150,6 +150,15 @@ def pmset_values(text: str) -> Dict[str, int]:
 
 def toml_top(text: str, key: str) -> Optional[str]:
     """A top-level string key from a TOML file, without a TOML parser (Python 3.9)."""
+    # A multiline string can contain example settings and table headers.
+    # Consume comments and ordinary strings too, since they can contain triple quotes.
+    # Match plain text in runs so long instructions don't need a regex stack entry per character.
+    tokens = (r"#[^\n]*"
+              r"|'''.*?'{3,5}"
+              r'|"""[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*"{3,5}'
+              r"|'[^'\n]*'"
+              r'|"[^"\\\n]*(?:\\.[^"\\\n]*)*"')
+    text = re.sub(tokens, lambda m: '""' if "\n" in m[0] else m[0], text, flags=re.S)
     top = re.split(r"^\s*\[", text, maxsplit=1, flags=re.M)[0]
     match = re.search(rf"""^\s*{re.escape(key)}\s*=\s*(["'])(.*?)\1""", top, re.M)
     return match.group(2) if match else None
@@ -277,7 +286,7 @@ def boot_lid(box: Box) -> Result:
     for prop in ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked"):
         out = run(["busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
                    "org.freedesktop.login1.Manager", prop])[1]
-        match = re.search(r'"(\w*)"', out)
+        match = re.search(r'"([\w-]*)"', out)  # such as "suspend-then-hibernate"
         value = match.group(1) if match else "unknown"
         if value == "" and prop != "HandleLidSwitch":
             continue  # empty means "same as HandleLidSwitch"
@@ -1016,7 +1025,8 @@ def jobs_orphans(box: Box) -> Result:
     daemons = {pid for pid, p in procs.items() if re.search(r"(^|/)(systemd|launchd)( |$)", p[3])}
     orphans = [p for p in procs.values() if DEV_SERVER.search(p[3])
                and (p[1] == "1" or p[1] in daemons) and parse_etime(p[2]) > 86400
-               and not own_service(p[0])]
+               and not own_service(p[0])
+               and not re.match(r"(\S*/)?(tmux|SCREEN) ", p[3])]  # their arguments keep the first command
     if not orphans:
         return OK, "no dev servers older than a day without a parent"
     oldest = max(parse_etime(p[2]) for p in orphans) // 86400
@@ -1340,7 +1350,8 @@ def mask(host: dict, number: int) -> dict:
     clean = masker(box, names, host.get("user", ""))
     safe = {"name": box, "os": host.get("os", "")}
     if "error" in host:
-        safe["error"] = clean(host["error"])
+        # With an alias from ~/.ssh/config, ssh names the real host in its error.
+        safe["error"] = clean(re.sub(r"(resolve hostname|connect to host) \S+?(?=:? |$)", rf"\1 {box}", host["error"]))
     safe["checks"] = {k: {"status": c["status"], "detail": clean(c["detail"])} for k, c in host["checks"].items()}
     return safe
 
