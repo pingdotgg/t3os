@@ -827,7 +827,7 @@ def screen_desktop_mcp(box: Box) -> Result:
     problems = [] if claude else ["not set up in Claude Code"]
     if not codex:
         problems.append("not set up in Codex")
-    elif not re.search(r'^\s*default_tools_approval_mode\s*=\s*"approve"', codex.group(1), re.M):
+    elif not re.search(r"""^\s*default_tools_approval_mode\s*=\s*(["'])approve\1""", codex.group(1), re.M):
         problems.append("Codex asks at each call, and `codex exec` cannot answer")
     claude_command = desktop_mcp_command(claude) if claude else None
     if claude:
