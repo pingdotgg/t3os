@@ -249,8 +249,20 @@ def check(group: str, name: str, linux_only: bool = False):
 @check("boot", "unlock")
 def boot_unlock(box: Box) -> Result:
     if box.linux:
-        if "crypt" not in run(["lsblk", "-no", "TYPE"])[1].split():
-            return OK, "no disk encryption"
+        # Follow root and home through LVM. An open encrypted backup is unrelated.
+        disks = []
+        for path in ("/", str(box.home)):
+            rc, source, _ = run(["findmnt", "-vno", "SOURCE", "--target", path])
+            source = source.strip()
+            if rc != 0 or not source:
+                return WARN, "cannot find the disks for root and home"
+            if source not in disks:
+                disks.append(source)
+        rc, types, _ = run(["lsblk", "-srno", "TYPE", *disks])
+        if "crypt" not in types.split():
+            if rc != 0 or not types.strip():
+                return WARN, "cannot check root and home for encryption"
+            return OK, "root and home are not encrypted"
         if "tpm2-device" in read("/etc/crypttab"):
             return OK, "encrypted, TPM unlock"
         return FAIL, "encrypted disk asks for a passphrase at every boot"

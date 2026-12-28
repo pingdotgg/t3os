@@ -18,6 +18,32 @@ doctor = importlib.util.module_from_spec(_spec)
 _loader.exec_module(doctor)
 
 
+class UnlockTests(unittest.TestCase):
+    def test_an_open_encrypted_backup_does_not_block_boot(self):
+        box = mock.Mock(linux=True, home=Path("/home/user"))
+
+        def run(cmd):
+            if cmd[0] == "findmnt":
+                return 0, {"/": "/dev/root\n", "/home/user": "/dev/home\n"}[cmd[-1]], ""
+            if cmd == ["lsblk", "-srno", "TYPE", "/dev/root", "/dev/home"]:
+                return 0, "lvm\npart\ndisk\nlvm\npart\ndisk\n", ""
+            return 0, "disk\npart\ncrypt\n", ""  # all devices, including the backup
+
+        with mock.patch.object(doctor, "run", side_effect=run), mock.patch.object(doctor, "read", return_value=""):
+            self.assertEqual(doctor.boot_unlock(box)[0], doctor.OK)
+
+    def test_encryption_under_lvm_and_failed_disk_lookup(self):
+        box = mock.Mock(linux=True, home=Path("/home/user"))
+        for rc, types, crypttab, expected in (
+                (0, "lvm\ncrypt\npart\ndisk\n", "", doctor.FAIL),
+                (0, "lvm\ncrypt\npart\ndisk\n", "root UUID=abc none tpm2-device=auto", doctor.OK),
+                (1, "", "", doctor.WARN)):
+            replies = [(0, "/dev/root\n", "")] * 2 + [(rc, types, "")]
+            with self.subTest(expected=expected), mock.patch.object(doctor, "run", side_effect=replies), \
+                    mock.patch.object(doctor, "read", return_value=crypttab):
+                self.assertEqual(doctor.boot_unlock(box)[0], expected)
+
+
 class TimeTests(unittest.TestCase):
     def test_synchronization_is_independent_of_the_http_clock_offset(self):
         for rc, value, expected in ((0, "no\n", doctor.WARN), (0, "yes\n", doctor.OK),
