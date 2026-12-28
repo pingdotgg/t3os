@@ -81,7 +81,9 @@ fi
 if [[ -n ${2:-} ]]; then r "cat >~/.config/t3os/color" <<<"$2"; fi
 # Older versions set DISPLAY in the running user manager too. New services
 # should start headless. Leave the running T3 server and its sessions alone.
-# xrandr: a main screen with the old size gets the new one, and its apps stay open.
+# Restore the main screen without closing its apps. After a viewer resizes it,
+# Xvnc can reserve the name 1440x900 without offering that mode on VNC-0.
+# Give our mode its own name and reuse it on later runs.
 # The X server is up here, because t3os-wm waits for it.
 r 'systemctl --user daemon-reload &&
    if systemctl --user show-environment | grep -Fxq "DISPLAY=:99"; then
@@ -89,9 +91,14 @@ r 'systemctl --user daemon-reload &&
    fi &&
    systemctl --user enable --now t3os-display t3os-wm t3os-panel t3os-spaced &&
    export DISPLAY=:99 &&
-   { xdpyinfo | grep -q " 1440x900 " ||
-     { xrandr --newmode 1440x900 0 1440 1440 1440 1440 900 900 900 900 &&
-       xrandr --addmode VNC-0 1440x900 && xrandr --output VNC-0 --mode 1440x900; }; } &&
+   if ! xdpyinfo | grep -q " 1440x900 "; then
+     mode=t3os-1440x900
+     if ! xrandr --addmode VNC-0 "$mode" 2>/dev/null; then
+       xrandr --newmode "$mode" 0 1440 1440 1440 1440 900 900 900 900 &&
+       xrandr --addmode VNC-0 "$mode"
+     fi &&
+     xrandr --output VNC-0 --mode "$mode"
+   fi &&
    systemctl --user restart t3os-wm t3os-panel t3os-spaced'
 r 'tailscale serve --bg --tcp 5999 tcp://localhost:5999 >/dev/null' ||
   echo "VNC not shared yet: the box is not on the tailnet"
