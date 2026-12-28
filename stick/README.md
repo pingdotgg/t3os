@@ -27,7 +27,8 @@ This page is the reference for people who want to know or change how it works.
 - Ubuntu can update storage metadata while it starts, even when the installer
   refuses to continue. Disconnect a disk that must not change at all.
 - Keep the USB drive, the ISO and `.cache` private. They hold the SSH host key of
-  the PC, and the Wi-Fi password and Tailscale key if you give them.
+  the PC, and the Wi-Fi password, Tailscale key and console password hash if you give
+  them.
 - There is no ISO to download. Each one is made for its owner.
 
 ## Settings

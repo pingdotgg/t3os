@@ -37,8 +37,8 @@
 #                                 and `none` builds without one.
 #
 # Output: stick/.cache/t3os-<version>-<commit>.iso. It holds the Wi-Fi password,
-# the Tailscale key, and the SSH host key, so keep the stick private. .cache/ stays
-# out of git.
+# the Tailscale key, the console password hash, and the SSH host key, so keep the stick
+# private. .cache/ stays out of git.
 # EXTRA_CMDLINE adds kernel flags, for example console=ttyS0 for a VM test.
 # Needs xorriso, curl, ssh-keygen, and python3. Works on macOS and Linux.
 set -euo pipefail
