@@ -30,7 +30,8 @@
 #                                 ~/.config/t3os). Every box from this machine
 #                                 gets that one key, so `find.sh` can tell a
 #                                 t3os box from other hosts and a reinstall
-#                                 never changes it.
+#                                 never changes it. Export it: the other scripts
+#                                 use it too, and do not read T3OS_CONFIG.
 #   T3OS_LAYER                    The package layer (layer.sh): the packages of t3os,
 #                                 already installed, so first boot downloads much less. A
 #                                 release downloads its own. A file name uses that file instead,

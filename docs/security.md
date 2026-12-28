@@ -76,7 +76,8 @@ its own copy after it has joined.
 All PCs that you set up from one computer have the same SSH host key. This is how
 `stick/find.sh` knows them. It also means that a person with one of the PCs, or
 with the stick, can pretend to be another one. For separate keys, use another
-`T3OS_HOME` folder for each PC.
+`T3OS_HOME` folder for each PC. Export it for every `stick/` script, do not set it only in
+`build.env` ([Settings](../stick/README.md#settings)).
 
 ## What the PC stores
 
