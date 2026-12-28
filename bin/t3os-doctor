@@ -252,18 +252,22 @@ def boot_unlock(box: Box) -> Result:
         # Follow root and home through LVM. An open encrypted backup is unrelated.
         disks = []
         for path in ("/", str(box.home)):
-            rc, source, _ = run(["findmnt", "-vno", "SOURCE", "--target", path])
-            source = source.strip()
-            if rc != 0 or not source:
+            rc, sources, _ = run(["findmnt", "-vno", "SOURCES", "--target", path])
+            if rc != 0 or not sources.strip():
                 return WARN, "cannot find the disks for root and home"
-            if source not in disks:
-                disks.append(source)
-        rc, types, _ = run(["lsblk", "-srno", "TYPE", *disks])
-        if "crypt" not in types.split():
-            if rc != 0 or not types.strip():
-                return WARN, "cannot check root and home for encryption"
+            disks.extend(sources.split())
+        rc, out, _ = run(["lsblk", "-srno", "TYPE,NAME", *dict.fromkeys(disks)])
+        rows = [line.split() for line in out.splitlines()]
+        if rc != 0 or not rows or any(len(row) != 2 for row in rows):
+            return WARN, "cannot check root and home for encryption"
+        encrypted = {name for kind, name in rows if kind == "crypt"}
+        if not encrypted:
             return OK, "root and home are not encrypted"
-        if "tpm2-device" in read("/etc/crypttab"):
+        for line in read("/etc/crypttab").splitlines():
+            fields = line.partition("#")[0].split()
+            if len(fields) >= 4 and any(opt.startswith("tpm2-device=") for opt in fields[3].split(",")):
+                encrypted.discard(fields[0])
+        if not encrypted:
             return OK, "encrypted, TPM unlock"
         return FAIL, "encrypted disk asks for a passphrase at every boot"
     if "FileVault is On" in run(["fdesetup", "status"])[1]:
