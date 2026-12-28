@@ -109,7 +109,7 @@ t3os update done <<'JSON'
 JSON
 ```
 
-`kept` lists each local change that you left in place, also a value that the release wanted
+`kept` lists each local change that you left in place, and also a value that the release wanted
 to change. `doctor` lists the checks that got worse. If anything is unfinished, run
 `t3os update stopped "<what is done, what is left, and why>"` instead. The next agent
 continues from there. Write `~` for the home folder, and no names or addresses.
