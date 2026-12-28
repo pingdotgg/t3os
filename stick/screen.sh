@@ -83,6 +83,7 @@ step)
     [ "$2" = 4 ] && bar "$pink_bar" "INSTALLED. IT RESTARTS NOW" || bar "$pink_bar" "INSTALLING"
     for name in "Check the disks" "Install Ubuntu${disk:+ on $disk}" "Add t3os" "Restart"; do
       i=$((i + 1))
+      name=$(printf '%.70s' "$name")
       if [ $i -lt "$2" ]; then
         printf '  %s\n' "${gray}[done]  $name$off"
       elif [ $i = "$2" ]; then
