@@ -602,7 +602,8 @@ End with a short summary:
   key or console password hash you put on it (name only what is on it). Keep it
   private, or write over it. The same secrets are in `~/.config/t3os/secrets/`,
   `~/t3os/stick/.cache/t3os-*.iso` and `~/t3os/stick/.cache/stage/`.
-  If no more boxes will come, offer to delete these.
+  If no more boxes will come, offer to delete these, and the `T3OS_PASSWORD_HASH` line
+  in `~/.config/t3os/build.env` if there is one.
   If the Tailscale key is reusable, tell the user to revoke it then.
 - Keep settings in `~/.config/t3os/`. For an existing box, follow
   [Updates](../docs/daily-use.md#updates). Only use the USB installer for a
