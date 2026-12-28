@@ -210,7 +210,7 @@ they send only a name, that is not a yes to erase anything. Ask for the "go".
 **Add another question only when the work cannot go on without the answer.** One line, at the
 end, with your best guess. These are the cases:
 
-- No USB drive is plugged in: ask them to plug in one of 8 GB or more. When it is there,
+- No USB drive is plugged in: ask them to plug in one with 8 GB or more. When it is there,
   name it and get a yes. With more than one, ask which.
 - The only drive is larger than 256 GB, or has personal files on it: name what is on it,
   and ask if you may erase this one or if they have another.
@@ -545,7 +545,7 @@ box's services. Run the rest in parallel.
 
 - Run `~/t3os/bin/t3os-doctor <name>`. Some lines are normal on a healthy box.
   [Known catches](../README.md#the-doctor-prints-warnings-on-a-healthy-pc) lists them.
-  Fix each other FAIL that matters for the plan, and explain the rest in one line each.
+  Fix each FAIL that matters for the plan, and explain the rest in one line each.
 - `jobs.t3-local` checks the local environment endpoint. If T3 Connect is
   enabled, `jobs.t3-connect-log` reports the last state in the final MiB of
   the service log. Verify public access from a second device. A working SSH
