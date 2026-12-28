@@ -66,6 +66,7 @@ LINUX_BUILD = ["strace", "perf"]
 # Commands an agent runs over plain `ssh host 'cmd'` with no login shell.
 PLAIN_TOOLS = ("git", "rg", "tmux", "node", "pnpm", "gh", "python3")
 MANIFEST = Path("/etc/t3os/AGENTS.md")
+BTRFS = Path("/sys/fs/btrfs")
 HISTORY = Path("/var/lib/t3os/history.jsonl")
 SPACES_SOCK = "/tmp/t3os-spaces/ctl.sock"
 AGENT_SHELL = "/usr/local/lib/t3os/agent-shell.sh"
@@ -252,10 +253,18 @@ def boot_unlock(box: Box) -> Result:
         # Follow root and home through LVM. An open encrypted backup is unrelated.
         disks = []
         for path in ("/", str(box.home)):
-            rc, sources, _ = run(["findmnt", "-vno", "SOURCES", "--target", path])
-            if rc != 0 or not sources.strip():
+            # SOURCES can also list a backup with the same filesystem UUID.
+            rc, out, _ = run(["findmnt", "-vrno", "FSTYPE,SOURCE,UUID", "--target", path])
+            mount = out.split()
+            if rc != 0 or len(mount) < 2:
                 return WARN, "cannot find the disks for root and home"
-            disks.extend(sources.split())
+            if mount[0] == "btrfs":
+                members = sorted((BTRFS / mount[2] / "devices").glob("*")) if len(mount) == 3 else []
+                if not members:
+                    return WARN, "cannot find the Btrfs devices for root and home"
+                disks.extend("/dev/" + member.name for member in members)
+            else:
+                disks.append(mount[1])
         rc, out, _ = run(["lsblk", "-srno", "TYPE,NAME", *dict.fromkeys(disks)])
         rows = [line.split() for line in out.splitlines()]
         if rc != 0 or not rows or any(len(row) != 2 for row in rows):
@@ -264,7 +273,9 @@ def boot_unlock(box: Box) -> Result:
         if not encrypted:
             return OK, "root and home are not encrypted"
         for line in read("/etc/crypttab").splitlines():
-            fields = line.partition("#")[0].split()
+            if line.lstrip().startswith("#"):
+                continue
+            fields = line.split()
             if len(fields) >= 4 and any(opt.startswith("tpm2-device=") for opt in fields[3].split(",")):
                 encrypted.discard(fields[0])
         if not encrypted:
