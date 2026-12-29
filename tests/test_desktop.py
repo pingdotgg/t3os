@@ -625,6 +625,13 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertEqual(self.share(spaces)[0], 1)  # it tries again
         self.assertEqual(forwards, {})
 
+    def test_odd_output_does_not_make_a_command_fail(self):
+        (self.home / "tailscale").write_text("#!/bin/sh\nprintf '\\377' >&2\necho done\n")
+        (self.home / "tailscale").chmod(0o755)
+        with mock.patch.object(self.space, "subprocess", subprocess), \
+                mock.patch.dict(os.environ, {"PATH": f"{self.home}:{os.environ['PATH']}"}):
+            self.assertEqual(self.space.tailscale("serve"), "done\n")
+
     def test_a_forward_that_failed_is_tried_again(self):
         forwards, pauses = {}, []
         broken = self.serve(forwards)

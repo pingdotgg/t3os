@@ -68,7 +68,9 @@ def port(n: int) -> int:
 
 
 def tailscale(*args: str) -> str:
-    return subprocess.run(["tailscale", *args], capture_output=True, text=True, timeout=5, check=True).stdout
+    # With errors="replace", odd output does not make a command that worked look like one that failed.
+    return subprocess.run(["tailscale", *args], capture_output=True, text=True, errors="replace",
+                          timeout=5, check=True).stdout
 
 
 def forwards() -> dict:
