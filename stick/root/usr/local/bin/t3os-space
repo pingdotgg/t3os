@@ -78,12 +78,21 @@ def tailscale_serve(*args: str) -> str | None:
         return ""
 
 
+def tailscale_serve_rc(*args: str) -> str:
+    """Outcome of a serve call: "ok", "missing" (the binary is not there, so
+    nothing was applied), or "unknown" (nonzero exit or timeout, which may
+    still have applied)."""
+    try:
+        return "ok" if subprocess.run(["tailscale", "serve", *args], capture_output=True, text=True, timeout=5).returncode == 0 else "unknown"
+    except FileNotFoundError:
+        return "missing"
+    except subprocess.TimeoutExpired:
+        return "unknown"
+
+
 def tailscale_serve_ok(*args: str) -> bool:
     """True only if the serve call ran successfully."""
-    try:
-        return subprocess.run(["tailscale", "serve", *args], capture_output=True, text=True, timeout=5).returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return False
+    return tailscale_serve_rc(*args) == "ok"
 
 
 def in_space(n: int, *argv: str, cwd: str | None = None, unit: str | None = None) -> None:
@@ -388,16 +397,25 @@ class Spaces:
                     if shared and on:
                         self._forwarded.add(n)
                 if shared:
-                    if not on and tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}") is not None:
+                    if not on and shutil.which("tailscale") is not None:
+                        # Record the attempt before the call, so closing the
+                        # screen while it runs still owns the cleanup. A timeout
+                        # may have applied it, so ownership is kept either way;
+                        # only a missing binary (checked above) proves that no
+                        # forward was created and nothing is recorded.
                         with self._share_lock:
                             if n in self.shared:
                                 self._forwarded.add(n)
+                        tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}")
                 elif on:
                     # Else the user shares a program. A closing screen's forward is
                     # removed even if another program took its port meanwhile. The
                     # markers retire only when the removal succeeds, or a status
                     # re-read after an ambiguous failure confirms it is gone, so a
-                    # forward the user creates afterwards is left alone.
+                    # forward the user creates afterwards is left alone. If both
+                    # fail ambiguously the marker stays: a stale exposure is worse
+                    # than deleting a forward the user can recreate, and the two
+                    # cases look identical from here.
                     if closing or not listens(n):
                         if tailscale_serve_ok(f"--tcp={port(n)}", "off"):
                             with self._share_lock:

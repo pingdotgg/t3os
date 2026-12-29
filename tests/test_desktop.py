@@ -268,6 +268,9 @@ class SpaceDaemonTests(unittest.TestCase):
         self.mocks["on_display"].return_value = {}
         self.mocks["subprocess"].run.return_value.stdout = ""
         self.addCleanup(mocks.stop)
+        which = mock.patch.object(space.shutil, "which", return_value="/usr/bin/tailscale")
+        which.start()
+        self.addCleanup(which.stop)
 
         def drain_sharing_workers():
             while True:
