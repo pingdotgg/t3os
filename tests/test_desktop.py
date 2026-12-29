@@ -610,6 +610,32 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertEqual(shared, {"5912": {"TCPForward": "localhost:5912"},
                                   str(self.space.port(n)): {"TCPForward": f"localhost:{self.space.port(n)}"}})
 
+    def test_a_screen_that_never_shared_leaves_a_later_user_forward_alone(self):
+        self.only(1)
+        self.space.taken = lambda n: False
+        serve = self.space.tailscale_serve = mock.Mock(return_value="")
+        spaces = self.space.Spaces()
+
+        def settle():
+            worker = getattr(spaces, "_share_thread", None)
+            if worker:
+                worker.join(5)
+                self.assertFalse(worker.is_alive())
+
+        n = spaces.create("agent")
+        settle()
+        spaces.destroy(n)
+        settle()
+        self.assertEqual(serve.call_args_list, [mock.call("status", "--json")] * 2)
+
+        # No forward was ever created for the screen. The user adds one after recovery.
+        self.space.listens = lambda number: number == n
+        port = str(self.space.port(n))
+        serve.reset_mock()
+        serve.return_value = json.dumps({"TCP": {port: {"TCPForward": f"localhost:{port}"}}})
+        spaces.share()
+        serve.assert_called_once_with("status", "--json")
+
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):
             if cmd[0] == "tailscale":

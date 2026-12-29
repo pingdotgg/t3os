@@ -307,6 +307,7 @@ class Spaces:
         self._share_thread: threading.Thread | None = None
         self._share_threads: set[threading.Thread] = set()
         self._closing: set[int] = set()  # screens whose forward removal is not confirmed yet
+        self._forwarded: set[int] = set()  # screens a forward was requested for
         self.waiting: dict[int, threading.Event] = {}  # n -> ends the wait. The oldest is first
 
     def create(self, label: str, key: str = "") -> int:
@@ -343,6 +344,7 @@ class Spaces:
         in_space(n, "/usr/local/lib/t3os/panel", "agent")
         self.shared.add(n)
         self._closing.discard(n)
+        self._forwarded.discard(n)
         self.share_in_background()
         if re.fullmatch(r"[A-Za-z0-9-]{1,64}", key):
             with self.lock:  # another screen of the session can open or close now
@@ -363,6 +365,7 @@ class Spaces:
             for n in range(1, MAX + 1):
                 on = ports.get(str(port(n)), {}).get("TCPForward") == f"localhost:{port(n)}"
                 if n in self.shared:
+                    self._forwarded.add(n)
                     if not on:
                         tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}")
                 elif on:
@@ -376,6 +379,7 @@ class Spaces:
                             removed.append(n)
                 else:
                     self._closing.discard(n)
+                    self._forwarded.discard(n)
             if removed:
                 status = tailscale_serve("status", "--json")
                 if status:
@@ -433,7 +437,12 @@ class Spaces:
         # Before the X server and before n is free, so a new space never gets them.
         sweep(n, key)
         subprocess.run(["systemctl", "--user", "stop", f"t3os-space-{n}.slice"], capture_output=True)
-        self._closing.add(n)
+        # Only a screen that actually got a forward needs its removal tracked.
+        # If sharing never answered while it lived, a forward that appears
+        # later is someone else's and must be left alone.
+        if n in self._forwarded:
+            self._closing.add(n)
+            self._forwarded.discard(n)
         self.shared.discard(n)
         shutil.rmtree(f"{HOME}/.cache/t3os/spaces/{n}", ignore_errors=True)
         if os.path.exists(x_socket(n)):
