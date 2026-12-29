@@ -63,10 +63,13 @@ The stick, the ISO file and the folder `stick/.cache` hold:
 - a separate private SSH host key created by t3os so your computer recognizes the PC (not
   your own SSH key; your private keys stay on your computer)
 - your Wi-Fi password and your Tailscale key, if you gave them
+- a hash of the password for the PC's own keyboard, if you set `T3OS_PASSWORD_HASH`. It is
+  not the password, but whoever has it can try to guess the password.
 
 Keep them private. Do not upload the ISO. When you no longer need the stick, write
 over it. The same secrets are on the computer that made the stick, in
-`~/.config/t3os/secrets` and `~/t3os/stick/.cache`.
+`~/.config/t3os/secrets` and `~/t3os/stick/.cache`. If you set the hash in `build.env`, it
+is there too.
 
 **A reusable Tailscale key on a lost stick opens your tailnet.** Whoever finds it can
 add a machine, until the key expires or you revoke it. Use a key that works once. If
@@ -134,6 +137,8 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
    that was on the PC.
 5. Remove the PC in T3 Code under **Settings → Environments**.
 6. Change your Wi-Fi password if the stick had it.
+7. If you set `T3OS_PASSWORD_HASH`, change that password everywhere you use it. On a PC that
+   you still have, run `ssh -t t3os 'sudo passwd $USER'`.
 
 ## What t3os changes in Ubuntu
 

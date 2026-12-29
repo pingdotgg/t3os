@@ -179,7 +179,7 @@ systemctl() {
                     (root / folder).mkdir(parents=True)
                 (root / "etc/xdg/openbox/rc.xml").touch()
                 (root / "etc/t3os/settings").touch()
-                (root / "etc/t3os/AGENTS.md").write_text("notes")
+                (root / "etc/t3os/AGENTS.md").write_text("notes \U0001F6A8", encoding="utf-8")
                 shutil.copy(ROOT / "usr/local/lib/t3os/packages.sh", root)
                 (root / "setup").write_text(mocks + setup)
                 user = root / "etc/systemd/user"
@@ -208,7 +208,7 @@ systemctl() {
                 self.assertEqual({link.name for link in wants.iterdir()}, enabled)
                 if off == units[2:]:
                     self.assertEqual(os.readlink(user / units[-1]), "/dev/null")
-                self.assertIn("notes", (root / "etc/codex/managed_config.toml").read_text())
+                self.assertIn("notes \U0001F6A8", (root / "etc/codex/managed_config.toml").read_text(encoding="utf-8"))
 
     def test_setup_does_not_take_our_chrome_wrapper_for_chrome(self):
         setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()

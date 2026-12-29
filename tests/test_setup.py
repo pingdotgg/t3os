@@ -155,6 +155,19 @@ PATH=/nonexistent
             with self.subTest(system=system):
                 self.assertEqual(self.flash("eject", system=system).returncode, 0)
 
+    def test_the_check_drops_the_copy_in_memory_first(self):
+        code = (STICK / "flash.sh").read_text().split("<<'PYTHON'", 1)[1].split("\n", 1)[1].split("\nPYTHON\n", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            for tool in ("dd", "blockdev", "cmp"):
+                Path(tmp, tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>{tmp}/log\n')
+                Path(tmp, tool).chmod(0o755)
+            Path(tmp, "drive").touch()
+            result = subprocess.run([sys.executable, "-c", code, "iso", f"{tmp}/drive", "1"],
+                                    env={"PATH": f"{tmp}:/usr/bin:/bin"}, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            log = Path(tmp, "log").read_text()
+        self.assertRegex(log, r"(?s)^dd .*blockdev --flushbufs \S+/drive\n.*cmp ")
+
     def test_finds_the_iso_that_build_made(self):
         result = self.flash("ok", built=True)
         self.assertEqual(result.returncode, 0, result.stderr)

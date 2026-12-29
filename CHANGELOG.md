@@ -19,6 +19,69 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## v0.0.8
+
+A small release that uses less CPU and memory. Screenshots, the cleanup of agent screens and
+idle agents all cost less now, and agents look at the limits of their own job before a large
+build. 14 of the 17 changes come from the community. Thank you!
+
+### On a box you already have
+
+**agent-notes: agents check the limits of their job, and background jobs keep their variables**
+- Why: a build can run out of memory while the PC still has free RAM, because its job has a limit of
+  its own. The notes now say how to see it. And systemd replaced `${VAR}` in a `bash -c '...'`
+  command before Bash saw it, so a background job got an empty value
+- Do: install `/etc/t3os/AGENTS.md`, then run `sudo t3os-desktop-setup` to give Codex the new text
+- Restarts: nothing (only new agent sessions read it)
+- Check: `grep -c -e 'EffectiveMemoryMax' -e '--expand-environment=no' /etc/t3os/AGENTS.md /etc/codex/managed_config.toml`
+  prints a number above 0 for both files
+
+**desktop-tools: a screenshot takes less than half the CPU time, and idle agents use less memory**
+- Why: the strongest PNG compression took more time than the rest of the screenshot. And the
+  desktop server of each agent, which stays open, used 1.4 MB for a library that it does not need
+- Do: install `/usr/local/lib/t3os/desktop_mcp.py`
+- Restarts: nothing (only new agent sessions pick up the change)
+- Check: `grep -c -e 'png:compression-level=1' -e 'os.urandom(4)' /usr/local/lib/t3os/desktop_mcp.py`
+  prints `2`
+
+**screen-cleanup: closing an agent's screen takes less CPU time**
+- Why: it split up the environment of every process of the user, many times in a row
+- Do: install `/usr/local/bin/t3os-space`. When no agent uses a screen, run
+  `systemctl --user restart t3os-spaced`
+- Restarts: the screen service, which closes every agent screen and its apps. It works without the
+  restart too, but then the change counts from the next start
+- Check: `grep -c 'envs: dict\[int, bytes\]' /usr/local/bin/t3os-space` prints `1`
+
+**t3os-command: withdrawn guides go away, and `t3os feedback` tells more**
+- Why: `t3os update` left the guide of a withdrawn release in the cache when there was nothing to
+  install. A report said "Failed checks: none" when the doctor did not run. And a log that was cut in
+  the middle of a character stopped the report
+- Do: install `/usr/local/bin/t3os`
+- Restarts: nothing
+- Check: `grep -c 'def prune_guides' /usr/local/bin/t3os` prints `1`
+
+**doctor: four wrong results less**
+- Why: it read example settings in the instructions of Codex as real ones. It called a dev server in
+  tmux or screen an orphan. It did not know a lid setting with a hyphen, such as
+  `suspend-then-hibernate`. And a shared result could show the real host name behind an SSH alias
+- Do: install `/usr/local/bin/t3os-doctor`
+- Restarts: nothing
+- Check: `grep -c 'tmux|SCREEN' /usr/local/bin/t3os-doctor` prints `1`
+
+**nvidia: a graphics card can stay on Linux 7.3**
+- Why: the old advice was to go back to Linux 7.0
+- Do: nothing by yourself. Tell the user that `t3os guide catches` has new steps. Nobody has tested
+  them with a real card
+- Only when: `lspci -nn | grep -i nvidia` prints a line
+- Restarts: nothing
+- Check: nothing
+
+### New installs only
+
+- **Your name** can have an emoji in it. It stopped the install before.
+- **`stick/build.sh`** checks the Ubuntu image about 4 times faster on Linux.
+- **`stick/github.sh`** no longer tries to add a signing key that GitHub already has.
+
 ## v0.0.7
 
 An agent now keeps its screen, with Chrome and its logins, when T3 Code stops it and starts it
