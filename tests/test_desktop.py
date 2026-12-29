@@ -600,7 +600,11 @@ class SpaceDaemonTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, shared)
             time.sleep(0.01)
         # The removal is confirmed, so a forward the user creates on the port
-        # afterwards is theirs and is not removed by a later share.
+        # afterwards is theirs and is not removed by a later share. Wait for
+        # the background worker to finish its confirmation pass first.
+        for thread in tuple(spaces._share_threads):
+            thread.join(5)
+        self.assertNotIn(n, spaces._closing)
         shared[str(self.space.port(n))] = {"TCPForward": f"localhost:{self.space.port(n)}"}
         spaces.share()
         self.assertEqual(shared, {"5912": {"TCPForward": "localhost:5912"},
