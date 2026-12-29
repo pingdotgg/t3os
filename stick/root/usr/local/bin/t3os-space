@@ -66,11 +66,16 @@ def port(n: int) -> int:
     return 5910 + n
 
 
-def tailscale_serve(*args: str) -> str:
+def tailscale_serve(*args: str) -> str | None:
     # The screen still works over SSH if Tailscale is missing or does not answer.
-    with contextlib.suppress(FileNotFoundError, subprocess.TimeoutExpired):
+    # None means the binary is missing, so no forward was created. A timeout
+    # returns "", which may still have applied the change.
+    try:
         return subprocess.run(["tailscale", "serve", *args], capture_output=True, text=True, timeout=5).stdout
-    return ""
+    except FileNotFoundError:
+        return None
+    except subprocess.TimeoutExpired:
+        return ""
 
 
 def tailscale_serve_ok(*args: str) -> bool:
@@ -380,19 +385,32 @@ class Spaces:
                 with self._share_lock:
                     shared = n in self.shared
                     closing = n in self._closing
-                    if shared:
+                    if shared and on:
                         self._forwarded.add(n)
                 if shared:
-                    if not on:
-                        tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}")
+                    if not on and tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}") is not None:
+                        with self._share_lock:
+                            if n in self.shared:
+                                self._forwarded.add(n)
                 elif on:
                     # Else the user shares a program. A closing screen's forward is
                     # removed even if another program took its port meanwhile. The
-                    # marker retires only when the removal succeeds, so a forward
-                    # the user creates afterwards is left alone.
+                    # markers retire only when the removal succeeds, or a status
+                    # re-read after an ambiguous failure confirms it is gone, so a
+                    # forward the user creates afterwards is left alone.
                     if closing or not listens(n):
                         if tailscale_serve_ok(f"--tcp={port(n)}", "off"):
-                            self._closing.discard(n)
+                            with self._share_lock:
+                                self._closing.discard(n)
+                                self._forwarded.discard(n)
+                        elif closing:
+                            status = tailscale_serve("status", "--json")
+                            if status:
+                                now = (json.loads(status) or {}).get("TCP") or {}
+                                if now.get(str(port(n)), {}).get("TCPForward") != f"localhost:{port(n)}":
+                                    with self._share_lock:
+                                        self._closing.discard(n)
+                                        self._forwarded.discard(n)
                 else:
                     self._closing.discard(n)
                     self._forwarded.discard(n)

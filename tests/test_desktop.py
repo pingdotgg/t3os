@@ -456,17 +456,19 @@ class SpaceDaemonTests(unittest.TestCase):
 
         def run(cmd, **_):
             out = ""
+            rc = 0
             if cmd[:3] == ["tailscale", "serve", "status"]:
                 out = json.dumps({"TCP": shared} if shared else None)
             elif cmd[0] == "tailscale":
                 if cmd[-1] == "off" and not works:
                     removal_tried.set()
+                    rc = 1
                 elif works:
                     if cmd[-1] == "off":
                         del shared[cmd[2].removeprefix("--tcp=")]
                     else:
                         shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
-            return mock.Mock(stdout=out, returncode=0)
+            return mock.Mock(stdout=out, returncode=rc)
 
         self.mocks["subprocess"].run.side_effect = run
         spaces = self.space.Spaces()
@@ -483,11 +485,16 @@ class SpaceDaemonTests(unittest.TestCase):
         works = False
         spaces.destroy(first)
         self.assertTrue(removal_tried.wait(10))
+        self.assertIn(first, spaces._closing)  # the failed removal keeps the marker
         works = True
         spaces.destroy(second)  # also does what failed for the first
         deadline = time.monotonic() + 10
         while shared:
             self.assertLess(time.monotonic(), deadline, shared)
+            time.sleep(0.01)
+        deadline = time.monotonic() + 10
+        while first in spaces._closing or second in spaces._closing:
+            self.assertLess(time.monotonic(), deadline, spaces._closing)
             time.sleep(0.01)
 
     def test_the_daemon_starts_after_a_power_cut_and_forgets_only_its_old_screens(self):
@@ -660,6 +667,7 @@ class SpaceDaemonTests(unittest.TestCase):
         self.only(1)
         self.space.taken = lambda n: False
         serve = self.space.tailscale_serve = mock.Mock(return_value="")
+        off = self.space.tailscale_serve_ok = mock.Mock(return_value=True)
         spaces = self.space.Spaces()
 
         def settle():
@@ -681,6 +689,7 @@ class SpaceDaemonTests(unittest.TestCase):
         serve.return_value = json.dumps({"TCP": {port: {"TCPForward": f"localhost:{port}"}}})
         spaces.share()
         serve.assert_called_once_with("status", "--json")
+        off.assert_not_called()
 
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):
