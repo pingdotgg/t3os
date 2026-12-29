@@ -55,6 +55,14 @@ class UnlockTests(unittest.TestCase):
         with mock.patch.object(doctor, "run", side_effect=run), mock.patch.object(doctor, "read", return_value=""):
             self.assertEqual(doctor.boot_unlock(box)[0], doctor.OK)
 
+    def test_separate_encrypted_ext4_home_needs_a_tpm_entry(self):
+        home = (0, "ext4 /dev/mapper/home uuid2\n", "")
+        scan = (0, "part sda1\ncrypt home\npart sdb2\n", "")
+        disks = ("/dev/root", "/dev/mapper/home")
+        for entry, expected in (("", doctor.FAIL), ("home UUID=def none tpm2-device=auto", doctor.OK)):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.check_unlock(home, scan, entry, disks)[0], expected)
+
     def test_every_encrypted_member_needs_its_own_tpm_entry(self):
         home = (0, "btrfs /dev/sdb1 abc\n", "")
         for member in ("sdb1", "dm-1"):
