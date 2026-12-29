@@ -1,4 +1,5 @@
 """Run setup scripts with simulated disks, network and services."""
+import json
 import os
 import re
 import shlex
@@ -475,6 +476,24 @@ tar() { :; }
                 result = subprocess.run(["bash", "-c", script, "desktop", "box"],
                                         env={"screens": screens}, text=True, capture_output=True)
                 self.assertEqual("started update" in result.stdout, screens in ("fresh", "idle"), result.stderr)
+
+    def test_the_main_screen_does_not_replace_a_forward_of_the_user(self):
+        share = (STICK / "desktop.sh").read_text().split("restart t3os-wm t3os-panel t3os-spaced'\n", 1)[1] \
+            .split("\n# Re-added every run", 1)[0]
+        mocks = """
+r() { bash -c "$1"; }
+tailscale() { if [[ $* == "serve status --json" ]]; then echo "$forwards"; else echo "$*" >&2; fi; }
+export -f tailscale
+"""
+        for forward, command, message in ((None, "serve --bg --tcp 5999 tcp://localhost:5999\n", ""),
+                                          ("localhost:5999", "", ""),
+                                          ("localhost:8080", "", "VNC not shared: this box already forwards port 5999")):
+            forwards = {"TCP": {"5999": {"TCPForward": forward}}} if forward else {}
+            with self.subTest(forward=forward):
+                result = subprocess.run(["bash", "-c", mocks + share], text=True, capture_output=True, check=True,
+                                        env={"forwards": json.dumps(forwards, indent=2), "PATH": os.environ["PATH"]})
+                self.assertEqual(result.stderr, command)
+                self.assertTrue(result.stdout.startswith(message) and bool(result.stdout) == bool(message), result.stdout)
 
     def test_codex_keeps_one_desktop_table(self):
         writer = (STICK / "desktop.sh").read_text().split("r 'python3 -' <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]

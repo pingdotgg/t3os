@@ -93,7 +93,12 @@ r 'systemctl --user daemon-reload &&
      { xrandr --newmode 1440x900 0 1440 1440 1440 1440 900 900 900 900 &&
        xrandr --addmode VNC-0 1440x900 && xrandr --output VNC-0 --mode 1440x900; }; } &&
    systemctl --user restart t3os-wm t3os-panel t3os-spaced'
-r 'tailscale serve --bg --tcp 5999 tcp://localhost:5999 >/dev/null' ||
+# Tailscale would replace a forward that the user made on this port.
+r 'forwards=$(tailscale serve status --json) || exit
+   if ! grep -q "\"5999\":" <<<"$forwards"; then
+     tailscale serve --bg --tcp 5999 tcp://localhost:5999 >/dev/null
+   elif ! grep -q "\"localhost:5999\"" <<<"$forwards"; then
+     echo "VNC not shared: this box already forwards port 5999 to something else"; fi' ||
   echo "VNC not shared yet: the box is not on the tailnet"
 # Re-added every run, so boxes that ran it from the old /opt/t3os/desktop-mcp
 # venv move to the system python3. Running sessions keep their old server.
