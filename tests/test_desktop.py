@@ -466,7 +466,7 @@ class SpaceDaemonTests(unittest.TestCase):
                         del shared[cmd[2].removeprefix("--tcp=")]
                     else:
                         shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
-            return mock.Mock(stdout=out)
+            return mock.Mock(stdout=out, returncode=0)
 
         self.mocks["subprocess"].run.side_effect = run
         spaces = self.space.Spaces()
@@ -578,7 +578,7 @@ class SpaceDaemonTests(unittest.TestCase):
                     del shared[cmd[2].removeprefix("--tcp=")]
                 else:
                     shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
-            return mock.Mock(stdout=out)
+            return mock.Mock(stdout=out, returncode=0)
 
         self.mocks["subprocess"].run.side_effect = run
         self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
@@ -609,6 +609,52 @@ class SpaceDaemonTests(unittest.TestCase):
         spaces.share()
         self.assertEqual(shared, {"5912": {"TCPForward": "localhost:5912"},
                                   str(self.space.port(n)): {"TCPForward": f"localhost:{self.space.port(n)}"}})
+
+    def test_a_reused_number_keeps_the_old_forward_ownership(self):
+        self.only(1)
+        self.space.taken = lambda n: False
+        shared = {}
+        listening = set()
+        blocked = False
+        release = threading.Event()
+        entered = threading.Event()
+        self.addCleanup(release.set)
+
+        def run(cmd, **_):
+            out = ""
+            if cmd[:3] == ["tailscale", "serve", "status"]:
+                if blocked:
+                    entered.set()
+                    release.wait()
+                out = json.dumps({"TCP": shared} if shared else None)
+            elif cmd[0] == "tailscale":
+                if cmd[-1] == "off":
+                    del shared[cmd[2].removeprefix("--tcp=")]
+                else:
+                    shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
+            return mock.Mock(stdout=out, returncode=0)
+
+        self.mocks["subprocess"].run.side_effect = run
+        self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        self.space.listens = lambda n: n in listening
+        spaces = self.space.Spaces()
+        n = spaces.create("first")
+        deadline = time.monotonic() + 10
+        while sorted(shared) != [str(self.space.port(n))]:
+            self.assertLess(time.monotonic(), deadline, shared)
+            time.sleep(0.01)
+        blocked = True
+        spaces.destroy(n)
+        self.assertTrue(entered.wait(10))
+        self.assertEqual(spaces.create("second"), n)  # reuses the number while removal is pending
+        spaces.destroy(n)
+        listening.add(n)  # another program takes the port before sharing recovers
+        blocked = False
+        release.set()
+        deadline = time.monotonic() + 10
+        while shared:
+            self.assertLess(time.monotonic(), deadline, shared)
+            time.sleep(0.01)
 
     def test_a_screen_that_never_shared_leaves_a_later_user_forward_alone(self):
         self.only(1)

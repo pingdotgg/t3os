@@ -73,6 +73,14 @@ def tailscale_serve(*args: str) -> str:
     return ""
 
 
+def tailscale_serve_ok(*args: str) -> bool:
+    """True only if the serve call ran successfully."""
+    try:
+        return subprocess.run(["tailscale", "serve", *args], capture_output=True, text=True, timeout=5).returncode == 0
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+
+
 def in_space(n: int, *argv: str, cwd: str | None = None, unit: str | None = None) -> None:
     """Starts argv on space n's display, inside its slice. Only the agent's apps have a `unit`."""
     # By default systemd replaces ${VAR} in argv before the program sees it. It also stops
@@ -342,9 +350,15 @@ class Spaces:
         threading.Thread(target=keep_awake, args=(port(n),), daemon=True).start()
         in_space(n, "openbox", "--config-file", "/etc/xdg/t3os/openbox-rc.xml")
         in_space(n, "/usr/local/lib/t3os/panel", "agent")
-        self.shared.add(n)
-        self._closing.discard(n)
-        self._forwarded.discard(n)
+        with self._share_lock:
+            self.shared.add(n)
+            if n in self._closing:
+                # The old screen's forward is still there. This screen owns its
+                # removal now, so closing this screen later still cleans it up.
+                self._closing.discard(n)
+                self._forwarded.add(n)
+            else:
+                self._forwarded.discard(n)
         self.share_in_background()
         if re.fullmatch(r"[A-Za-z0-9-]{1,64}", key):
             with self.lock:  # another screen of the session can open or close now
@@ -361,32 +375,27 @@ class Spaces:
             if not status:
                 return
             ports = (json.loads(status) or {}).get("TCP") or {}
-            removed = []
             for n in range(1, MAX + 1):
                 on = ports.get(str(port(n)), {}).get("TCPForward") == f"localhost:{port(n)}"
-                if n in self.shared:
-                    self._forwarded.add(n)
+                with self._share_lock:
+                    shared = n in self.shared
+                    closing = n in self._closing
+                    if shared:
+                        self._forwarded.add(n)
+                if shared:
                     if not on:
                         tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}")
                 elif on:
                     # Else the user shares a program. A closing screen's forward is
-                    # removed even if another program took its port meanwhile, and
-                    # kept in _closing until a status pass confirms it is gone, so
-                    # a forward the user creates afterwards is left alone.
-                    if n in self._closing or not listens(n):
-                        tailscale_serve(f"--tcp={port(n)}", "off")
-                        if n in self._closing:
-                            removed.append(n)
+                    # removed even if another program took its port meanwhile. The
+                    # marker retires only when the removal succeeds, so a forward
+                    # the user creates afterwards is left alone.
+                    if closing or not listens(n):
+                        if tailscale_serve_ok(f"--tcp={port(n)}", "off"):
+                            self._closing.discard(n)
                 else:
                     self._closing.discard(n)
                     self._forwarded.discard(n)
-            if removed:
-                status = tailscale_serve("status", "--json")
-                if status:
-                    ports = (json.loads(status) or {}).get("TCP") or {}
-                    for n in removed:
-                        if ports.get(str(port(n)), {}).get("TCPForward") != f"localhost:{port(n)}":
-                            self._closing.discard(n)
 
     def share_in_background(self) -> None:
         """Shares without waiting. A slow or stuck tailscaled takes up to 5 s per
@@ -440,10 +449,11 @@ class Spaces:
         # Only a screen that actually got a forward needs its removal tracked.
         # If sharing never answered while it lived, a forward that appears
         # later is someone else's and must be left alone.
-        if n in self._forwarded:
-            self._closing.add(n)
-            self._forwarded.discard(n)
-        self.shared.discard(n)
+        with self._share_lock:
+            if n in self._forwarded:
+                self._closing.add(n)
+                self._forwarded.discard(n)
+            self.shared.discard(n)
         shutil.rmtree(f"{HOME}/.cache/t3os/spaces/{n}", ignore_errors=True)
         if os.path.exists(x_socket(n)):
             os.remove(x_socket(n))
