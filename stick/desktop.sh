@@ -97,7 +97,7 @@ r 'systemctl --user daemon-reload &&
 r 'forwards=$(tailscale serve status --json) || exit
    if ! grep -q "\"5999\":" <<<"$forwards"; then
      tailscale serve --bg --tcp 5999 tcp://localhost:5999 >/dev/null
-   elif ! grep -q "\"localhost:5999\"" <<<"$forwards"; then
+   elif ! grep -A1 "\"5999\":" <<<"$forwards" | grep -q "\"localhost:5999\""; then
      echo "VNC not shared: this box already forwards port 5999 to something else"; fi' ||
   echo "VNC not shared yet: the box is not on the tailnet"
 # Re-added every run, so boxes that ran it from the old /opt/t3os/desktop-mcp

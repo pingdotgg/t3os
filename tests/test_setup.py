@@ -488,7 +488,8 @@ export -f tailscale
         for forward, command, message in ((None, "serve --bg --tcp 5999 tcp://localhost:5999\n", ""),
                                           ("localhost:5999", "", ""),
                                           ("localhost:8080", "", "VNC not shared: this box already forwards port 5999")):
-            forwards = {"TCP": {"5999": {"TCPForward": forward}}} if forward else {}
+            other = {"TCPForward": "localhost:5999"}  # the main screen on another port
+            forwards = {"TCP": {"5914": other, "5999": {"TCPForward": forward}, "6000": other}} if forward else {}
             with self.subTest(forward=forward):
                 result = subprocess.run(["bash", "-c", mocks + share], text=True, capture_output=True, check=True,
                                         env={"forwards": json.dumps(forwards, indent=2), "PATH": os.environ["PATH"]})
