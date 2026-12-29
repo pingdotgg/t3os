@@ -86,7 +86,7 @@ if [[ -n ${2:-} ]]; then r "cat >~/.config/t3os/color" <<<"$2"; fi
 # The X server is up here, because t3os-wm waits for it.
 # The reload of dbus makes it read the portal file. It keeps all connections.
 r 'systemctl --user daemon-reload &&
-   systemctl --user try-reload-or-restart dbus &&
+   if systemctl --user -q is-active dbus; then systemctl --user reload dbus; fi &&
    if systemctl --user show-environment | grep -Fxq "DISPLAY=:99"; then
      systemctl --user unset-environment DISPLAY
    fi &&
