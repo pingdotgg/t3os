@@ -140,11 +140,13 @@ class DesktopMcpTests(unittest.TestCase):
                 b"keycode  38 = a A a A\n"
                 b"keycode  97 = eacute Eacute eacute Eacute 0x10005433\n"
                 b"keycode 103 = U597D NoSymbol U597D\n")
-        with mock.patch.object(server, "run", return_value=keys) as run, mock.patch.object(server, "KEYS_WAIT", 0), \
-                mock.patch.object(server, "type_keys") as typed:
+        with mock.patch.object(server, "run", return_value=keys) as run, mock.patch.object(server, "KEYS_WAIT", 0):
             self.assertEqual(server.type_text("再"), "ok")
-        typed.assert_called_once_with("再")
-        self.assertEqual(run.call_args.args, ("xmodmap", "-e", "keycode 8 = ", "-e", "keycode 97 = "))
+        self.assertEqual(run.call_args_list, [
+            mock.call("xmodmap", "-pke"),
+            mock.call("xmodmap", "-e", "keycode 8 = U518D NoSymbol NoSymbol NoSymbol 0x10005433"),
+            mock.call("xdotool", "type", "--delay", mock.ANY, "--", "再", timeout=mock.ANY),
+            mock.call("xmodmap", "-e", "keycode 8 = ", "-e", "keycode 97 = ")])
 
     def test_a_key_waits_until_a_text_is_typed(self):
         server = load_server()
