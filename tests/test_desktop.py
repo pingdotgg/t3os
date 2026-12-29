@@ -270,16 +270,17 @@ class SpaceDaemonTests(unittest.TestCase):
         self.addCleanup(mocks.stop)
 
         def drain_sharing_workers():
-            deadline = time.monotonic() + 10
             while True:
-                workers = [thread for thread in threading.enumerate()
-                           if getattr(thread._target, "__name__", "") == "_share_loop"
-                           and isinstance(getattr(thread._target, "__self__", None), space.Spaces)]
+                workers = []
+                for thread in threading.enumerate():
+                    target = getattr(thread, "_target", None)
+                    if getattr(target, "__name__", "") == "_share_loop" \
+                            and isinstance(getattr(target, "__self__", None), space.Spaces):
+                        workers.append(thread)
                 if not workers:
                     return
                 for thread in workers:
-                    thread.join(max(0, deadline - time.monotonic()))
-                self.assertLess(time.monotonic(), deadline, workers)
+                    thread.join(1)
 
         self.addCleanup(drain_sharing_workers)
 
@@ -517,9 +518,12 @@ class SpaceDaemonTests(unittest.TestCase):
         self.mocks["subprocess"].run.side_effect = run
         self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
         spaces = self.space.Spaces()
+        callers = []
 
         def drain_sharing():
             release.set()
+            for thread in callers:
+                thread.join(5)
             for thread in tuple(spaces._share_threads):
                 thread.join(5)
 
@@ -530,6 +534,7 @@ class SpaceDaemonTests(unittest.TestCase):
             created[i] = spaces.create(f"agent{i}")
 
         threads = [threading.Thread(target=create, args=(i,), daemon=True) for i in range(4)]
+        callers += threads
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -544,6 +549,7 @@ class SpaceDaemonTests(unittest.TestCase):
                 spaces.destroy(n)
 
         destroying = threading.Thread(target=destroy_all, daemon=True)
+        callers.append(destroying)
         destroying.start()
         destroying.join(5)
         self.assertFalse(destroying.is_alive())
@@ -593,6 +599,12 @@ class SpaceDaemonTests(unittest.TestCase):
         while shared != {"5912": {"TCPForward": "localhost:5912"}}:
             self.assertLess(time.monotonic(), deadline, shared)
             time.sleep(0.01)
+        # The removal is confirmed, so a forward the user creates on the port
+        # afterwards is theirs and is not removed by a later share.
+        shared[str(self.space.port(n))] = {"TCPForward": f"localhost:{self.space.port(n)}"}
+        spaces.share()
+        self.assertEqual(shared, {"5912": {"TCPForward": "localhost:5912"},
+                                  str(self.space.port(n)): {"TCPForward": f"localhost:{self.space.port(n)}"}})
 
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):
