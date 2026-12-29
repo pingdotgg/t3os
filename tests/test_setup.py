@@ -180,6 +180,9 @@ netplan() {
     echo "$1"
     if [ "$1" = generate ]; then
         [ "$2" = --root-dir ] && grep -q 'long enough' "$3/etc/netplan/61-t3os-wifi.yaml"
+    elif [ "$1" = apply ]; then
+        # Netplan requests 0640 for root:systemd-network files, subject to the caller's umask.
+        python3 -c 'import os; os.close(os.open("lan.network", os.O_CREAT | os.O_WRONLY, 0o640))'
     fi
 }
 """
@@ -196,6 +199,8 @@ netplan() {
             self.assertEqual(boot("short77", False), ["generate"])
             self.assertFalse(live.exists())
             self.assertEqual(boot("long enough"), ["generate", "apply"])
+            self.assertEqual(live.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(Path(tmp, "lan.network").stat().st_mode & 0o777, 0o640)
             good = live.read_text()
             self.assertEqual(boot("long enough"), [])
             self.assertEqual(boot("short77", False), ["generate"])
