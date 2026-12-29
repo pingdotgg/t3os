@@ -502,17 +502,27 @@ class SpaceDaemonTests(unittest.TestCase):
         def create(i):
             created[i] = spaces.create(f"agent{i}")
 
-        threads = [threading.Thread(target=create, args=(i,)) for i in range(4)]
+        threads = [threading.Thread(target=create, args=(i,), daemon=True) for i in range(4)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join(5)
             self.assertFalse(thread.is_alive())
         self.assertEqual(len(set(created.values())), 4)
-        for n in created.values():
-            spaces.destroy(n)
+
+        def destroy_all():
+            for n in created.values():
+                spaces.destroy(n)
+
+        destroying = threading.Thread(target=destroy_all, daemon=True)
+        destroying.start()
+        destroying.join(5)
+        self.assertFalse(destroying.is_alive())
         self.assertEqual(spaces.live, {})
         self.assertEqual(len(spaces.free), self.space.MAX)
+        release.set()
+        spaces._share_thread.join(5)
+        self.assertFalse(spaces._share_thread.is_alive())
 
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):
