@@ -437,16 +437,20 @@ class SpaceDaemonTests(unittest.TestCase):
                   "5912": {"TCPForward": "localhost:5912"},  # a program of the user
                   "5913": {"TCPForward": "192.0.2.2:80"}, "5999": {"TCPForward": "localhost:5999"}}
         works = True
+        removal_tried = threading.Event()
 
         def run(cmd, **_):
             out = ""
             if cmd[:3] == ["tailscale", "serve", "status"]:
                 out = json.dumps({"TCP": shared} if shared else None)
-            elif cmd[0] == "tailscale" and works:
-                if cmd[-1] == "off":
-                    del shared[cmd[2].removeprefix("--tcp=")]
-                else:
-                    shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
+            elif cmd[0] == "tailscale":
+                if cmd[-1] == "off" and not works:
+                    removal_tried.set()
+                elif works:
+                    if cmd[-1] == "off":
+                        del shared[cmd[2].removeprefix("--tcp=")]
+                    else:
+                        shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
             return mock.Mock(stdout=out)
 
         self.mocks["subprocess"].run.side_effect = run
@@ -463,6 +467,7 @@ class SpaceDaemonTests(unittest.TestCase):
             time.sleep(0.01)
         works = False
         spaces.destroy(first)
+        self.assertTrue(removal_tried.wait(10))
         works = True
         spaces.destroy(second)  # also does what failed for the first
         deadline = time.monotonic() + 10
@@ -487,16 +492,24 @@ class SpaceDaemonTests(unittest.TestCase):
 
     def test_a_stuck_tailscale_does_not_hold_up_screens(self):
         release = threading.Event()
-        self.addCleanup(release.set)
+        entered = threading.Event()
 
         def run(cmd, **_):
             if cmd[0] == "tailscale":
-                release.wait(10)
+                entered.set()
+                release.wait()
             return mock.Mock(stdout="")
 
         self.mocks["subprocess"].run.side_effect = run
         self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
         spaces = self.space.Spaces()
+
+        def drain_sharing():
+            release.set()
+            for thread in tuple(spaces._share_threads):
+                thread.join(5)
+
+        self.addCleanup(drain_sharing)
         created = {}
 
         def create(i):
@@ -509,6 +522,7 @@ class SpaceDaemonTests(unittest.TestCase):
             thread.join(5)
             self.assertFalse(thread.is_alive())
         self.assertEqual(len(set(created.values())), 4)
+        self.assertTrue(entered.wait(5))
 
         def destroy_all():
             for n in created.values():
@@ -520,9 +534,8 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertFalse(destroying.is_alive())
         self.assertEqual(spaces.live, {})
         self.assertEqual(len(spaces.free), self.space.MAX)
-        release.set()
-        spaces._share_thread.join(5)
-        self.assertFalse(spaces._share_thread.is_alive())
+        drain_sharing()
+        self.assertEqual(spaces._share_threads, set())
 
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):

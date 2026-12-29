@@ -302,8 +302,10 @@ class Spaces:
         self.lock = threading.Lock()
         self.shared: set[int] = set()  # the tailnet can reach these
         self.sharing = threading.Lock()  # of two `tailscale serve` at once, one fails
-        self._share_again = threading.Event()  # a background share is owed
+        self._share_lock = threading.Lock()  # guards the pending flag and worker ownership
+        self._share_pending = False
         self._share_thread: threading.Thread | None = None
+        self._share_threads: set[threading.Thread] = set()
         self.waiting: dict[int, threading.Event] = {}  # n -> ends the wait. The oldest is first
 
     def create(self, label: str, key: str = "") -> int:
@@ -367,18 +369,30 @@ class Spaces:
         call in share(), and share() runs one at a time, so waiting here would
         hold up every other screen that opens or closes. The screen works over
         SSH meanwhile. Requests made while a share is running are coalesced:
-        the running thread repeats share() once more when it finishes, with
-        the then-current state."""
-        if self._share_again.is_set():
-            return
-        self._share_again.set()
-        self._share_thread = threading.Thread(target=self._share_loop, daemon=True)
-        self._share_thread.start()
+        the one worker thread repeats share() when it finishes, with the
+        then-current state."""
+        with self._share_lock:
+            self._share_pending = True
+            if self._share_thread is not None:
+                return
+            thread = threading.Thread(target=self._share_loop, daemon=True)
+            self._share_thread = thread
+            self._share_threads.add(thread)
+            thread.start()
 
     def _share_loop(self) -> None:
-        while self._share_again.is_set():
-            self._share_again.clear()
-            self.share()
+        while True:
+            with self._share_lock:
+                if not self._share_pending:
+                    if self._share_thread is threading.current_thread():
+                        self._share_thread = None
+                    self._share_threads.discard(threading.current_thread())
+                    return
+                self._share_pending = False
+            try:
+                self.share()
+            except Exception as e:
+                print(f"tailscale sharing failed: {e}", file=sys.stderr, flush=True)
 
     def destroy(self, n: int) -> None:
         # New shell commands of the session stop using the screen. A newer screen
