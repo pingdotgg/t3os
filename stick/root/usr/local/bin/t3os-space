@@ -337,7 +337,7 @@ class Spaces:
         in_space(n, "openbox", "--config-file", "/etc/xdg/t3os/openbox-rc.xml")
         in_space(n, "/usr/local/lib/t3os/panel", "agent")
         self.shared.add(n)
-        self.share()
+        self.share_in_background()
         if re.fullmatch(r"[A-Za-z0-9-]{1,64}", key):
             with self.lock:  # another screen of the session can open or close now
                 self.keys[n] = key
@@ -360,6 +360,14 @@ class Spaces:
                 elif on and n not in self.shared and not listens(n):  # else the user shares a program
                     tailscale_serve(f"--tcp={port(n)}", "off")
 
+    def share_in_background(self) -> None:
+        """Shares without waiting. A slow or stuck tailscaled takes up to 5 s per
+        call in share(), and share() runs one at a time, so waiting here would
+        hold up every other screen that opens or closes. The screen works over
+        SSH meanwhile. Each run reconciles the full state, so queued runs are
+        harmless."""
+        threading.Thread(target=self.share, daemon=True).start()
+
     def destroy(self, n: int) -> None:
         # New shell commands of the session stop using the screen. A newer screen
         # of the same session keeps the file.
@@ -372,13 +380,13 @@ class Spaces:
         sweep(n, key)
         subprocess.run(["systemctl", "--user", "stop", f"t3os-space-{n}.slice"], capture_output=True)
         self.shared.discard(n)
-        self.share()
         shutil.rmtree(f"{HOME}/.cache/t3os/spaces/{n}", ignore_errors=True)
         if os.path.exists(x_socket(n)):
             os.remove(x_socket(n))
         with self.lock:
             self.live.pop(n, None)
             self.free[n] = None  # last in line, because a script can still have this DISPLAY
+        self.share_in_background()
 
     def release(self, n: int) -> None:
         """The connection of screen n ended. T3 Code ends an agent after Stop, and after 2

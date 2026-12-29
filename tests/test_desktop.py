@@ -457,12 +457,18 @@ class SpaceDaemonTests(unittest.TestCase):
         shared.clear()
         self.space.listens = lambda n: False
         first, second = spaces.create("Claude"), spaces.create("Codex")
-        self.assertEqual(sorted(shared), [str(self.space.port(n)) for n in (first, second)])
+        deadline = time.monotonic() + 10
+        while sorted(shared) != [str(self.space.port(n)) for n in (first, second)]:
+            self.assertLess(time.monotonic(), deadline, shared)
+            time.sleep(0.01)
         works = False
         spaces.destroy(first)
         works = True
         spaces.destroy(second)  # also does what failed for the first
-        self.assertEqual(shared, {})
+        deadline = time.monotonic() + 10
+        while shared:
+            self.assertLess(time.monotonic(), deadline, shared)
+            time.sleep(0.01)
 
     def test_the_daemon_starts_after_a_power_cut_and_forgets_only_its_old_screens(self):
         self.by_key.mkdir()
@@ -478,6 +484,35 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertCountEqual(self.mocks["sweep"].call_args_list, [mock.call(3, "session"), mock.call(4, "waiting")])
         self.assertEqual(list(self.by_key.iterdir()), [])
         self.assertFalse(chrome.exists())
+
+    def test_a_stuck_tailscale_does_not_hold_up_screens(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def run(cmd, **_):
+            if cmd[0] == "tailscale":
+                release.wait(10)
+            return mock.Mock(stdout="")
+
+        self.mocks["subprocess"].run.side_effect = run
+        self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        spaces = self.space.Spaces()
+        created = {}
+
+        def create(i):
+            created[i] = spaces.create(f"agent{i}")
+
+        threads = [threading.Thread(target=create, args=(i,)) for i in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(len(set(created.values())), 4)
+        for n in created.values():
+            spaces.destroy(n)
+        self.assertEqual(spaces.live, {})
+        self.assertEqual(len(spaces.free), self.space.MAX)
 
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):
