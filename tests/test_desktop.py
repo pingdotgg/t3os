@@ -269,6 +269,20 @@ class SpaceDaemonTests(unittest.TestCase):
         self.mocks["subprocess"].run.return_value.stdout = ""
         self.addCleanup(mocks.stop)
 
+        def drain_sharing_workers():
+            deadline = time.monotonic() + 10
+            while True:
+                workers = [thread for thread in threading.enumerate()
+                           if getattr(thread._target, "__name__", "") == "_share_loop"
+                           and isinstance(getattr(thread._target, "__self__", None), space.Spaces)]
+                if not workers:
+                    return
+                for thread in workers:
+                    thread.join(max(0, deadline - time.monotonic()))
+                self.assertLess(time.monotonic(), deadline, workers)
+
+        self.addCleanup(drain_sharing_workers)
+
     def only(self, numbers: int) -> None:
         """Leaves this many screen numbers. The real screens of the PC that runs the test do not count."""
         self.space.MAX = numbers
@@ -523,6 +537,7 @@ class SpaceDaemonTests(unittest.TestCase):
             self.assertFalse(thread.is_alive())
         self.assertEqual(len(set(created.values())), 4)
         self.assertTrue(entered.wait(5))
+        self.assertEqual(len(spaces._share_threads), 1)
 
         def destroy_all():
             for n in created.values():
@@ -536,6 +551,48 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertEqual(len(spaces.free), self.space.MAX)
         drain_sharing()
         self.assertEqual(spaces._share_threads, set())
+
+    def test_a_destroyed_screens_forward_is_removed_even_if_its_port_is_reused(self):
+        shared = {"5912": {"TCPForward": "localhost:5912"}}  # a program of the user
+        listening = {2}
+        blocked = False
+        release = threading.Event()
+        entered = threading.Event()
+        self.addCleanup(release.set)
+
+        def run(cmd, **_):
+            out = ""
+            if cmd[:3] == ["tailscale", "serve", "status"]:
+                if blocked:
+                    entered.set()
+                    release.wait()
+                out = json.dumps({"TCP": shared} if shared else None)
+            elif cmd[0] == "tailscale":
+                if cmd[-1] == "off":
+                    del shared[cmd[2].removeprefix("--tcp=")]
+                else:
+                    shared[cmd[4]] = {"TCPForward": cmd[5].removeprefix("tcp://")}
+            return mock.Mock(stdout=out)
+
+        self.mocks["subprocess"].run.side_effect = run
+        self.mocks["subprocess"].TimeoutExpired = subprocess.TimeoutExpired
+        self.space.listens = lambda n: n in listening
+        spaces = self.space.Spaces()
+        n = spaces.create("Claude")
+        deadline = time.monotonic() + 10
+        while sorted(shared) != sorted([str(self.space.port(n)), "5912"]):
+            self.assertLess(time.monotonic(), deadline, shared)
+            time.sleep(0.01)
+        blocked = True
+        spaces.destroy(n)
+        self.assertTrue(entered.wait(10))
+        listening.add(n)  # another program takes the port while sharing is stuck
+        blocked = False
+        release.set()
+        deadline = time.monotonic() + 10
+        while shared != {"5912": {"TCPForward": "localhost:5912"}}:
+            self.assertLess(time.monotonic(), deadline, shared)
+            time.sleep(0.01)
 
     def test_a_screen_works_when_tailscale_is_missing_or_stuck(self):
         def run(cmd, **kwargs):

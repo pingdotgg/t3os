@@ -306,6 +306,7 @@ class Spaces:
         self._share_pending = False
         self._share_thread: threading.Thread | None = None
         self._share_threads: set[threading.Thread] = set()
+        self._closing: set[int] = set()  # screens whose forward removal is not confirmed yet
         self.waiting: dict[int, threading.Event] = {}  # n -> ends the wait. The oldest is first
 
     def create(self, label: str, key: str = "") -> int:
@@ -341,6 +342,7 @@ class Spaces:
         in_space(n, "openbox", "--config-file", "/etc/xdg/t3os/openbox-rc.xml")
         in_space(n, "/usr/local/lib/t3os/panel", "agent")
         self.shared.add(n)
+        self._closing.discard(n)
         self.share_in_background()
         if re.fullmatch(r"[A-Za-z0-9-]{1,64}", key):
             with self.lock:  # another screen of the session can open or close now
@@ -359,10 +361,17 @@ class Spaces:
             ports = (json.loads(status) or {}).get("TCP") or {}
             for n in range(1, MAX + 1):
                 on = ports.get(str(port(n)), {}).get("TCPForward") == f"localhost:{port(n)}"
-                if n in self.shared and not on:
-                    tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}")
-                elif on and n not in self.shared and not listens(n):  # else the user shares a program
-                    tailscale_serve(f"--tcp={port(n)}", "off")
+                if n in self.shared:
+                    if not on:
+                        tailscale_serve("--bg", "--tcp", str(port(n)), f"tcp://localhost:{port(n)}")
+                elif on:
+                    # Else the user shares a program. A closing screen's forward is
+                    # removed even if another program took its port meanwhile, and
+                    # kept in _closing until a later status no longer shows it.
+                    if n in self._closing or not listens(n):
+                        tailscale_serve(f"--tcp={port(n)}", "off")
+                else:
+                    self._closing.discard(n)
 
     def share_in_background(self) -> None:
         """Shares without waiting. A slow or stuck tailscaled takes up to 5 s per
@@ -378,7 +387,14 @@ class Spaces:
             thread = threading.Thread(target=self._share_loop, daemon=True)
             self._share_thread = thread
             self._share_threads.add(thread)
-            thread.start()
+            try:
+                thread.start()
+            except Exception:
+                # Leave the work pending, so the next request retries.
+                self._share_thread = None
+                self._share_threads.discard(thread)
+                with contextlib.suppress(OSError, ValueError):
+                    print("could not start tailscale sharing thread", file=sys.stderr, flush=True)
 
     def _share_loop(self) -> None:
         while True:
@@ -392,7 +408,8 @@ class Spaces:
             try:
                 self.share()
             except Exception as e:
-                print(f"tailscale sharing failed: {e}", file=sys.stderr, flush=True)
+                with contextlib.suppress(OSError, ValueError):
+                    print(f"tailscale sharing failed: {e}", file=sys.stderr, flush=True)
 
     def destroy(self, n: int) -> None:
         # New shell commands of the session stop using the screen. A newer screen
@@ -405,6 +422,7 @@ class Spaces:
         # Before the X server and before n is free, so a new space never gets them.
         sweep(n, key)
         subprocess.run(["systemctl", "--user", "stop", f"t3os-space-{n}.slice"], capture_output=True)
+        self._closing.add(n)
         self.shared.discard(n)
         shutil.rmtree(f"{HOME}/.cache/t3os/spaces/{n}", ignore_errors=True)
         if os.path.exists(x_socket(n)):
