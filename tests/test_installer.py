@@ -276,7 +276,7 @@ class StageTests(unittest.TestCase):
 class StorageTests(unittest.TestCase):
     """Exercise first-boot allocation with a simulated volume group after swap."""
 
-    def allocate(self, free, existing=""):
+    def allocate(self, free, existing="", in_root=0):
         script = r"""
 set -euo pipefail
 . "$1"
@@ -295,7 +295,7 @@ make_data_volumes
 """
         result = subprocess.run(
             ["bash", "-c", script, "storage", STICK / "root/usr/local/lib/t3os/storage.sh"],
-            env={"remaining": str(free), "existing": existing}, text=True, capture_output=True,
+            env={"remaining": str(free), "existing": existing, "in_root": str(in_root)}, text=True, capture_output=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.splitlines()
@@ -303,7 +303,7 @@ make_data_volumes
     HOME = "-y -n home -l 100%FREE ubuntu-vg-1"
 
     def test_t3_gets_a_quarter_of_the_space_within_limits(self):
-        for free, size in ((85, 32), (256, 64), (1700, 128)):
+        for free, size in ((64, 32), (256, 64), (1700, 128)):
             self.assertEqual(self.allocate(free), [f"-y -n t3 -L {size}g ubuntu-vg-1", self.HOME])
 
     def test_retry_after_reserving_t3_only_adds_home(self):
@@ -311,7 +311,11 @@ make_data_volumes
         self.assertEqual(self.allocate(0, existing="home"), [])
 
     def test_small_disk_has_one_volume(self):
-        self.assertEqual(self.allocate(84), [self.HOME])
+        self.assertEqual(self.allocate(63), [self.HOME])
+
+    def test_a_swap_file_does_not_change_which_disks_get_a_volume_for_t3(self):
+        self.assertEqual(self.allocate(84, in_root=20), ["-y -n t3 -L 32g ubuntu-vg-1", self.HOME])
+        self.assertEqual(self.allocate(83, in_root=20), [self.HOME])
 
     def test_swap_is_at_most_an_eighth_of_the_disk_and_on_a_small_one_a_file(self):
         script = r"""

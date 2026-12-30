@@ -18,7 +18,7 @@ make_swap() {
   # The installer gives half of a small disk to /, and up to 100 GiB of a larger one. t3os uses
   # less than 20. So swap goes there as a file if that leaves 40 GiB, and /home gets its space.
   if ((size < 32 && $(root_gib) - size >= 40)) && ! lvs "$vg/swap" &>/dev/null; then
-    swap=/swap.img
+    swap=/swap.img in_root=$size
     [[ $(blkid -p -s TYPE -o value $swap) == swap ]] || {
       fallocate -l "${size}g" $swap
       chmod 600 $swap
@@ -38,7 +38,8 @@ make_data_volumes() {
   free=$(vg_gib vg_free)
   # T3 Code's data gets a quarter of the space, 32 to 128 GiB, so a full /home
   # cannot stop its database. A small disk has one volume.
-  if ((free >= 85)) && ! lvs "$vg/t3" &>/dev/null; then
+  # What a swap file saves in the volume group is for /home, so it does not count here.
+  if ((free - ${in_root:-0} >= 64)) && ! lvs "$vg/t3" &>/dev/null; then
     size=$((free / 4))
     ((size >= 32)) || size=32
     ((size <= 128)) || size=128
@@ -60,7 +61,7 @@ mount_storage() {
 }
 
 storage() {
-  local vg home=/home/${user:?} d tmp uid swap
+  local vg home=/home/${user:?} d tmp uid swap in_root
   vg=$(lvs --noheadings -o vg_name "$(findmnt -no SOURCE /)" | tr -d ' ')
   uid=$(id -u "$user")
   make_swap

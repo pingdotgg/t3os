@@ -119,7 +119,7 @@ The installer uses one disk.
 
 - `/home` gets about 58 GB on a 128 GB disk, 102 GB on 256 GB, and 248 GB on 500 GB.
 - T3 Code's database has its own volume, so a full `/home` cannot stop it. With
-  less than 85 GiB left after `/` and swap, it stays on `/home`.
+  less than 64 GiB left after swap, it stays on `/home`.
 - Everything else is on one mount, because hard links do not work across mounts.
 - If `/home` cannot mount, the PC still starts, and SSH uses a copy of the home
   folder on the root volume. The first login can then take 3 minutes.
