@@ -52,8 +52,7 @@ people can use it too."""
 
 space: dict = {}  # n, display, port once this session has a screen
 lock = threading.Lock()  # tools can run in parallel; they share one space
-mouse_lock = threading.Lock()  # a click during a drag would release the button
-type_lock = threading.Lock()  # two texts at once would take each other's spare keys, and Ctrl would change a text
+input_lock = threading.Lock()  # a click during typing can send half the text to another field
 notices: list[str] = []  # told to the agent once, in the next tool result
 session = {"key": os.environ.get("CLAUDE_CODE_SESSION_ID", "")}  # Codex: set from each call
 
@@ -345,9 +344,18 @@ def screenshot():
     return [image, note] if note else image
 
 
-def mouse(x: int, y: int, *args: str) -> str:
-    with mouse_lock:
+def mouse(x: int, y: int, *args: str, wait_for: str = "") -> str:
+    with input_lock:
         run("xdotool", "mousemove", str(x), str(y), *args)
+        if wait_for:
+            # Openbox can hold a button event back while the app already gets keys.
+            # Xlib exits if the screen goes away, so it runs in a process of its own.
+            try:
+                run(sys.executable, "-IS", os.path.join(os.path.dirname(__file__), "wait_button.py"),
+                    wait_for, timeout=15)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("The mouse action did not arrive within 15 seconds. "
+                                   "Check the focus before you type.") from None
     return told()
 
 
@@ -355,15 +363,8 @@ def mouse(x: int, y: int, *args: str) -> str:
 def click(x: int, y: int, button: str = "left", count: int = 1) -> str:
     """Move the mouse to (x, y) and click. button: left, middle, or right.
     count: 2 gives a double click."""
-    reply = mouse(x, y, "click", "--repeat", str(count), BUTTONS[button])
-    # Openbox can hold the click back while the app already gets keys. Xlib exits if the
-    # screen goes away, so it runs in a process of its own.
-    try:
-        run(sys.executable, "-IS", os.path.join(os.path.dirname(__file__), "wait_button.py"),
-            BUTTONS[button], timeout=15)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("The click did not arrive within 15 seconds. Check the focus before you type.") from None
-    return told(reply)  # the check makes a new screen if this one died
+    number = BUTTONS[button]
+    return mouse(x, y, "click", "--repeat", str(count), number, wait_for=number)
 
 
 @tool
@@ -383,7 +384,7 @@ def drag(x1: int, y1: int, x2: int, y2: int) -> str:
     end = [arg for x in (abs(x2 - 2), abs(x2 - 1), x2) for arg in ("mousemove", str(x), str(y2), "sleep", "0.02")]
     return mouse(x1, y1, "mousedown", "1", "sleep", "0.02",
                  "mousemove", str((x1 + x2) // 2), str((y1 + y2) // 2), "sleep", "0.02",
-                 *end, "mouseup", "1")
+                 *end, "mouseup", "1", wait_for="1")
 
 
 def type_keys(text: str) -> None:
@@ -431,7 +432,7 @@ def type_text(text: str) -> str:
     so it can send a form."""
     # xdotool types "\n" as Linefeed, which GTK ignores, and "\r" as Return.
     text = text.replace("\r\n", "\n").replace("\n", "\r")
-    with type_lock:
+    with input_lock:
         # Only a private screen has one owner of its spare keys.
         if text.isascii() or SHARED_DISPLAY:
             type_keys(text)
@@ -460,7 +461,7 @@ def without_alt(keys: str) -> str:
 def key(keys: str) -> str:
     """Press keys. Use xdotool syntax. Examples: "Return", "ctrl+l", "alt+Tab".
     For keys in order, use "ctrl+a BackSpace"."""
-    with type_lock:
+    with input_lock:
         run("xdotool", "key", "--", *without_alt(keys).split())
     return told()
 

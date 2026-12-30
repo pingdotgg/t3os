@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from pathlib import Path
 from unittest import mock
 
@@ -177,30 +178,36 @@ class DesktopMcpTests(unittest.TestCase):
             mock.call("xdotool", "type", "--delay", mock.ANY, "--", "再", timeout=mock.ANY),
             mock.call("xmodmap", "-e", "keycode 8 = ", "-e", "keycode 97 = ")])
 
-    def test_a_key_waits_until_a_text_is_typed(self):
+    def test_keyboard_and_mouse_wait_for_each_other(self):
         server = load_server()
         server.SHARED_DISPLAY = ":101"
-        typing, finish, sent = threading.Event(), threading.Event(), []
 
         def run(*args, timeout=30):
-            if args[1] == "type":
-                typing.set()
+            action = "release" if args[0] == sys.executable else args[1]
+            if action == pause:
+                started.set()
                 self.assertTrue(finish.wait(10))
-            sent.append(args[1])
+            sent.append(action)
             return b""
 
-        with mock.patch.object(server, "run", run):
-            threads = [threading.Thread(target=tool, args=(text,), daemon=True)
-                       for tool, text in ((server.type_text, "text"), (server.key, "ctrl+w"))]
-            threads[0].start()
-            self.assertTrue(typing.wait(10))
-            threads[1].start()
-            threads[1].join(0.2)
-            self.assertEqual(sent, [])
-            finish.set()
-            for thread in threads:
-                thread.join(10)
-        self.assertEqual(sent, ["type", "key"])
+        text, click = (server.type_text, "text"), (server.click, 10, 20)
+        for first, second, pause, order in [
+            (text, (server.key, "ctrl+w"), "type", ["type", "key"]),
+            (text, click, "type", ["type", "mousemove", "release"]),
+            (click, text, "release", ["mousemove", "release", "type"]),
+        ]:
+            started, finish, sent = threading.Event(), threading.Event(), []
+            with self.subTest(order=order), mock.patch.object(server, "run", run), ThreadPoolExecutor(2) as pool:
+                a = pool.submit(*first)
+                try:
+                    self.assertTrue(started.wait(10))
+                    b = pool.submit(*second)
+                    with self.assertRaises(TimeoutError):
+                        b.result(0.2)
+                finally:
+                    finish.set()
+                self.assertEqual((a.result(), b.result()), ("ok", "ok"))
+                self.assertEqual(sent, order)
 
     def test_a_line_break_types_a_return_key(self):
         server = load_server()
@@ -240,12 +247,14 @@ class DesktopMcpTests(unittest.TestCase):
             with mock.patch.object(subprocess, "run") as run:
                 run.return_value = subprocess.CompletedProcess([], 0, b"", b"")
                 server.drag(400, 300, x2, 80)
-            held = " ".join(run.call_args.args[0]).split("mousedown 1")[1].split("mouseup 1")[0]
+            drag, wait = (call.args[0] for call in run.call_args_list)
+            held = " ".join(drag).split("mousedown 1")[1].split("mouseup 1")[0]
             moves = [tuple(map(int, m.split()[:2])) for m in held.split("mousemove ")[1:]]
             self.assertEqual(moves[-1], (x2, 80))
             for (x, y), (after, _) in zip(moves[-3:], moves[-2:]):
                 self.assertEqual((abs(x - after), y), (1, 80))
             self.assertTrue(all(0 <= x < 1440 for x, _ in moves), moves)
+            self.assertEqual(wait, (sys.executable, "-IS", str(SERVER.with_name("wait_button.py")), "1"))
 
     def test_windows_gives_the_place_on_the_screen_and_skips_a_window_that_closed(self):
         server = load_server()
