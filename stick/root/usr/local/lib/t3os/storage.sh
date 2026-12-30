@@ -6,7 +6,7 @@
 vg_gib() {
   vgs --noheadings --nosuffix --units b -o "$1" "$vg" | awk '{print int($1 / 1073741824)}'
 }
-root_gib() { df -B1G --output=size / | tail -n 1; }
+root_gib() { df -B1 --output=size / | awk 'END {print int($1 / 1073741824)}'; }
 
 make_swap() {
   local ram disk size
