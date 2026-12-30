@@ -50,11 +50,24 @@ class FileTests(unittest.TestCase):
                         any(line.startswith(Path(u).name + ":") for u in units)]
                 self.assertEqual(ours, [])
 
+    def test_the_login_screen_leaves_the_file_of_ubuntu_alone(self):
+        """/etc/issue is a config file of base-files. When we change it, its next version stops apt with a question."""
+        ours = [path for path in [STICK / "late.sh", *ROOT.rglob("*")] if path.is_file() and
+                re.search(r"[>|] */etc/issue(?!\.d/)|sed -i.* /etc/issue(?!\.d/)", path.read_text(errors="ignore"))]
+        self.assertEqual(ours, [])
+
     def test_programs_are_executable_in_git(self):
         """late.sh sets the modes at the install, but an update takes them from Git (UPDATING.md)."""
         for folder in ("usr/local/bin", "usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
             for path in (ROOT / folder).iterdir():
                 self.assertTrue(path.stat().st_mode & 0o100, path)
+
+    @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
+    def test_ssh_from_ghostty_and_kitty_finds_the_terminal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["systemd-tmpfiles", f"--root={tmp}", "--create", ROOT / "etc/tmpfiles.d/t3os-terminals.conf"], check=True)
+            links = {path.name: str(path.readlink()) for path in Path(tmp, "usr/share/terminfo/x").iterdir()}
+        self.assertEqual(links, {"xterm-ghostty": "/usr/share/terminfo/g/ghostty", "xterm-kitty": "/usr/share/terminfo/k/kitty"})
 
     def test_background_job_command_keeps_shell_variables(self):
         # Without the option, systemd empties ${VAR} before the shell of the job sees it.

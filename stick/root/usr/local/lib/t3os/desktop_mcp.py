@@ -35,6 +35,7 @@ SPACES = "/tmp/t3os-spaces"
 BUTTONS = {"left": "1", "middle": "2", "right": "3"}
 SCROLL = {"up": "4", "down": "5", "left": "6", "right": "7"}
 KEYS_WAIT = 0.2  # seconds an app needs to read its keys before and after a change of the keyboard
+TYPING_MARK = "0x10005433"  # "T3" in X11's vendor-specific keysym range
 CHROME = ["google-chrome", "--force-dark-mode", "--ozone-platform=x11", "--password-store=basic",
           "--no-first-run", "--no-default-browser-check"]
 
@@ -52,7 +53,7 @@ people can use it too."""
 space: dict = {}  # n, display, port once this session has a screen
 lock = threading.Lock()  # tools can run in parallel; they share one space
 mouse_lock = threading.Lock()  # a click during a drag would release the button
-type_lock = threading.Lock()  # two texts at once would take each other's spare keys
+type_lock = threading.Lock()  # two texts at once would take each other's spare keys, and Ctrl would change a text
 notices: list[str] = []  # told to the agent once, in the next tool result
 session = {"key": os.environ.get("CLAUDE_CODE_SESSION_ID", "")}  # Codex: set from each call
 
@@ -84,10 +85,9 @@ def daemon(msg: dict, retry: bool = True) -> dict:
             conn.close()
             raise RuntimeError(f"the screen service does not answer ({error}). After a start of the PC it "
                                "can need 40 seconds. Wait, then try again.") from None
-        space["conn"], space["io"] = conn, conn.makefile("rw")
+        space["conn"], space["io"] = conn, conn.makefile()
     try:
-        space["io"].write(json.dumps(msg) + "\n")
-        space["io"].flush()
+        space["conn"].sendall((json.dumps(msg) + "\n").encode())
         line = space["io"].readline()
         if not line:
             raise ConnectionError("the t3os-space daemon closed the connection")
@@ -158,15 +158,17 @@ def display() -> str:
             # The daemon restarted, or the screen's X server died. Dropping the
             # connection deletes what is left of it; make a new one.
             drop()
+            session["lost_screen"] = True
         if "display" not in space:
             with open(f"/proc/{os.getppid()}/comm") as f:
                 agent = f.read().strip()
             space.update(daemon({"op": "create", "key": session["key"],
                                  "label": f"{agent.capitalize()} · {os.path.basename(folder()) or '/'}"}))
-            if old:
+            if session.pop("lost_screen", False):
                 notices.append(f"Your old screen is gone. You now have a new empty screen, "
                                f"DISPLAY={space['display']}. Start your apps again on "
-                               f"DISPLAY={space['display']}.")
+                               f"DISPLAY={space['display']}. Chrome now saves downloads in "
+                               f"~/Downloads/screen-{space['n']}/.")
         return space["display"]
 
 
@@ -203,7 +205,7 @@ def spawn(args: list[str]) -> str:
     the space's slice as a systemd unit; returns the unit name, or "" when the
     screen is shared."""
     if SHARED_DISPLAY:
-        subprocess.Popen(args, env={**os.environ, "DISPLAY": SHARED_DISPLAY}, start_new_session=True,
+        subprocess.Popen(args, env={**os.environ, "DISPLAY": SHARED_DISPLAY}, cwd=folder(), start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return ""
     display()
@@ -246,7 +248,8 @@ def app_windows(d: str, first_only: bool = False) -> list[str] | None:
             continue
         place = re.findall(r"^  (?:Absolute upper-left [XY]|Width|Height): +(-?\d+)$", geo.stdout, re.M)
         if len(place) >= 4:
-            rows.append(f"{wid} {' '.join(place[-4:])} {name.stdout.strip()}")
+            title = " ".join(name.stdout.strip().splitlines())  # one row per window
+            rows.append(f"{wid} {' '.join(place[-4:])} {title}")
     return rows
 
 
@@ -314,7 +317,8 @@ def screen_info() -> str:
         watch = ("Could not confirm Tailscale sharing. To watch, use an SSH tunnel "
                  f"(`ssh -o ExitOnForwardFailure=yes -L {port}:localhost:{port} {host}`, then `vnc://localhost:{port}`)")
     return told(f"Private screen: space {s['n']}, DISPLAY={d}. {shell} {watch}, or t3os on the "
-                f"main screen. The screen stops 30 minutes after this session ends.")
+                f"main screen. The screen stops 30 minutes after this session ends. "
+                f"Chrome saves downloads in ~/Downloads/screen-{s['n']}/.")
 
 
 @tool
@@ -371,6 +375,9 @@ def move(x: int, y: int) -> str:
 @tool
 def drag(x1: int, y1: int, x2: int, y2: int) -> str:
     """Drag with the left button from (x1, y1) to (x2, y2)."""
+    # xdotool takes a negative x for an option. A failure after mousedown leaves the button down.
+    if x1 < 0 or x2 < 0:
+        raise ValueError("drag needs non-negative x coordinates")
     # Openbox starts the drag on the first motion. Give it a second one to move the window.
     # A drop on a page in Chrome needs three motions over the target. abs() keeps them on screen.
     end = [arg for x in (abs(x2 - 2), abs(x2 - 1), x2) for arg in ("mousemove", str(x), str(y2), "sleep", "0.02")]
@@ -394,16 +401,22 @@ def type_with_spare_keys(text: str) -> None:
     # again right after the press. An app that reads the key later loses the
     # character. So put them on spare keys before typing, and leave them there
     # until the app is done. Type in parts if there are more than spare keys.
-    spare = re.findall(r"^keycode +(\d+) =\s*$", run("xmodmap", "-pke").decode(), re.M)
+
+    # The screen can outlive a process killed while typing. X11 uses the first four
+    # keysyms for its two groups. Mark the fifth so the next process can reuse our
+    # keys without taking any of the user's. Free them all even after a shorter text.
+    keymap = run("xmodmap", "-pke").decode()
+    borrowed = re.findall(rf"^keycode +(\d+) = (?:\S+ ){{4}}{TYPING_MARK}$", keymap, re.M)
+    spare = borrowed + re.findall(r"^keycode +(\d+) =\s*$", keymap, re.M)
     if not spare:
         raise RuntimeError("this screen has no spare keys for characters outside ASCII")
-    used = 0
+    used = len(borrowed)
     try:
         while text:
             extra = list(dict.fromkeys(c for c in text if c > "\x9f"))
             end = text.index(extra[len(spare)]) if len(extra) > len(spare) else len(text)
             used = max(used, min(len(extra), len(spare)))
-            set_keys(spare, [f"U{ord(c):04X}" for c in extra[:len(spare)]])
+            set_keys(spare, [f"U{ord(c):04X} NoSymbol NoSymbol NoSymbol {TYPING_MARK}" for c in extra[:len(spare)]])
             time.sleep(KEYS_WAIT)
             type_keys(text[:end])
             time.sleep(KEYS_WAIT)
@@ -419,8 +432,7 @@ def type_text(text: str) -> str:
     # xdotool types "\n" as Linefeed, which GTK ignores, and "\r" as Return.
     text = text.replace("\r\n", "\n").replace("\n", "\r")
     with type_lock:
-        # A session that ends in the middle of a text does not free the spare keys. On a
-        # private screen that is fine, but a shared screen would never get them back.
+        # Only a private screen has one owner of its spare keys.
         if text.isascii() or SHARED_DISPLAY:
             type_keys(text)
         else:
@@ -448,7 +460,8 @@ def without_alt(keys: str) -> str:
 def key(keys: str) -> str:
     """Press keys. Use xdotool syntax. Examples: "Return", "ctrl+l", "alt+Tab".
     For keys in order, use "ctrl+a BackSpace"."""
-    run("xdotool", "key", "--", *without_alt(keys).split())
+    with type_lock:
+        run("xdotool", "key", "--", *without_alt(keys).split())
     return told()
 
 
@@ -474,7 +487,8 @@ def open_url(url: str) -> str:
     s = {} if SHARED_DISPLAY else current()
     profile = [f"--user-data-dir={os.path.expanduser('~')}/.cache/t3os/spaces/{s['n']}/chrome"] if s else []
     spawn([*CHROME, *profile, "--new-window", url])
-    return told("opened. Wait for it to load. Then take a screenshot.")
+    downloads = f" Downloads go to ~/Downloads/screen-{s['n']}/." if s else ""
+    return told("opened. Wait for it to load. Then take a screenshot." + downloads)
 
 
 @tool

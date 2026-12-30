@@ -137,6 +137,16 @@ class DesktopTests(unittest.TestCase):
                 labels = [i.get("label") for i in ET.fromstring(out.getvalue()).iter("item")]
                 self.assertEqual(labels, [first, "Browser", "Terminal"])
 
+    @unittest.skipIf(sys.version_info < (3, 10), "t3os-space runs only on the box, which has Python 3.14")
+    def test_the_menu_works_without_the_folder_of_the_screens(self):
+        space = load_space()
+        with tempfile.TemporaryDirectory() as tmp, io.StringIO() as out, redirect_stdout(out), \
+                mock.patch.object(sys, "argv", ["t3os-space", "menu"]), \
+                mock.patch.object(space, "DIR", f"{tmp}/t3os-spaces"):
+            space.main()  # own_dir stops with SystemExit, not OSError
+            labels = [i.get("label") for i in ET.fromstring(out.getvalue()).iter("item")]
+        self.assertEqual(labels, ["None right now", "Browser", "Terminal"])
+
     def test_chrome_fills_the_screen_unless_the_caller_sets_a_size(self):
         script = (ROOT / "usr/local/bin/google-chrome").read_text().replace("exec /usr/bin/google-chrome-stable", "echo")
         def run(*args, display=":101"):
@@ -179,7 +189,7 @@ systemctl() {
                     (root / folder).mkdir(parents=True)
                 (root / "etc/xdg/openbox/rc.xml").touch()
                 (root / "etc/t3os/settings").touch()
-                (root / "etc/t3os/AGENTS.md").write_text("notes")
+                (root / "etc/t3os/AGENTS.md").write_text("notes \U0001F6A8", encoding="utf-8")
                 shutil.copy(ROOT / "usr/local/lib/t3os/packages.sh", root)
                 (root / "setup").write_text(mocks + setup)
                 user = root / "etc/systemd/user"
@@ -208,24 +218,41 @@ systemctl() {
                 self.assertEqual({link.name for link in wants.iterdir()}, enabled)
                 if off == units[2:]:
                     self.assertEqual(os.readlink(user / units[-1]), "/dev/null")
-                self.assertIn("notes", (root / "etc/codex/managed_config.toml").read_text())
+                self.assertIn("notes \U0001F6A8", (root / "etc/codex/managed_config.toml").read_text(encoding="utf-8"))
 
     def test_setup_does_not_take_our_chrome_wrapper_for_chrome(self):
         setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
         self.assertNotRegex(setup, r"command -v google-chrome\b(?!-stable)")
 
+    def test_openbox_has_no_keys_for_programs_that_t3os_does_not_install(self):
+        setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
+        command = re.search(r"^sed -e .*?(?= /etc/xdg/openbox/rc\.xml >)", setup, re.M | re.S).group()
+        keys = {"A-F4": "", "A-Print": "scrot -s", "A-Tab": "", "W-e": "kfmclient openProfile", "Print": "scrot"}
+        ubuntu = "".join(f'<keybind key="{key}">\n<action name="Execute"><command>{program}</command></action>\n</keybind>\n'
+                         for key, program in keys.items())
+        config = subprocess.run(["bash", "-c", command], check=True, capture_output=True, text=True,
+                                input=f"<openbox_config>\n<keyboard>\n{ubuntu}</keyboard>\n</openbox_config>\n").stdout
+        self.assertEqual([key.get("key") for key in ET.fromstring(config).iter("keybind")], ["A-F4", "A-Tab", "W-a"])
+
+    def test_openbox_does_not_bind_its_shortcuts_again_when_text_changes_the_keyboard(self):
+        setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
+        command = re.search(r"^sed -e .*?(?= /etc/xdg/openbox/rc\.xml >)", setup, re.M | re.S).group()
+        config = subprocess.run(["bash", "-c", command], check=True, capture_output=True, text=True,
+                                input="<openbox_config>\n<keyboard>\n</keyboard>\n</openbox_config>\n").stdout
+        self.assertEqual(ET.fromstring(config).findtext("keyboard/rebindOnMappingNotify"), "no")
+
     def test_the_login_screen_has_plain_lines_for_programs(self):
         script = (ROOT / "usr/local/lib/t3os/console").read_text()
         with tempfile.TemporaryDirectory() as tmp:
-            script = script.replace("/etc/issue", f"{tmp}/issue") \
+            script = script.replace("/etc/issue.d", f"{tmp}/issue.d") \
                 .replace("/usr/local/lib/t3os/release", "echo 'Alpha Release 0.0.1 (abcdef0)'")
             subprocess.run(["bash", "-c", script, "console", "ready: ssh a@b", "installing x"], check=True)
-            issue = Path(tmp, "issue").read_text()
+            issue = Path(tmp, "issue.d/t3os.issue").read_text()
             bars = {}
             for status in ("installing x", "waiting for internet (Wi-Fi or Ethernet)", r"codex failed, retrying in 20 s: a\nb",
                            "waiting for internet: no network card found.", "dev tools incomplete (see x): ssh a@b"):
                 subprocess.run(["bash", "-c", script, "console", status, "one", "two"], check=True)
-                shown = Path(tmp, "issue").read_text()
+                shown = Path(tmp, "issue.d/t3os.issue").read_text()
                 bars[status] = re.search(r"\x1b\[\d+;(\d+)m  (\S.*?) +\x1b", shown).groups()
                 self.assertIn("  t3os: " + status.replace("\\", "\\\\") + "\n", shown)  # agetty reads \n
         self.assertEqual(re.findall(r"^t3os .*$", issue, re.M), ["t3os Alpha Release 0.0.1 (abcdef0)"])
@@ -292,6 +319,47 @@ class SpaceDaemonTests(unittest.TestCase):
                 spaces.create("Claude", "session")
         self.assertEqual(spaces.live, {})
 
+    def test_the_socket_file_of_a_killed_x_server_does_not_block_its_number(self):
+        self.only(1)
+        path = Path(self.space.x_socket(1))
+        with socket.socket(socket.AF_UNIX) as x:
+            x.bind(str(path))
+            x.listen()
+            self.assertTrue(self.space.taken(1))
+        with mock.patch("os.getuid", return_value=os.getuid() + 1):  # another account's
+            self.assertTrue(self.space.taken(1))
+        with mock.patch.object(self.space.os, "remove", side_effect=PermissionError):
+            self.assertTrue(self.space.taken(1))
+        self.assertTrue(path.exists())
+        self.assertFalse(self.space.taken(1))
+        self.assertFalse(path.exists())
+
+    def test_only_a_socket_file_is_removed_for_a_new_screen(self):
+        self.only(1)
+        path = Path(self.space.x_socket(1))
+        path.write_text("a file")
+        self.assertTrue(self.space.taken(1))
+        self.assertEqual(path.read_text(), "a file")
+        path.unlink()
+        path.symlink_to(self.home / "gone")
+        self.assertTrue(self.space.taken(1))
+        self.assertTrue(path.is_symlink())
+
+    @unittest.skipUnless(sys.platform == "linux", "abstract sockets")
+    def test_an_x_server_cannot_start_while_its_old_socket_file_is_removed(self):
+        self.only(1)
+        path = self.space.x_socket(1)
+        with socket.socket(socket.AF_UNIX) as x:
+            x.bind(path)
+
+        def remove(file):
+            with socket.socket(socket.AF_UNIX) as x, self.assertRaises(OSError):
+                x.bind("\0" + path)  # what each X server does first
+            os.unlink(file)
+        with mock.patch.object(self.space.os, "remove", side_effect=remove) as removed:
+            self.assertFalse(self.space.taken(1))
+        removed.assert_called_once()
+
     def test_a_viewer_cannot_resize_the_screen_of_an_agent(self):
         self.space.Spaces().create("Claude")
         self.assertIn("-AcceptSetDesktopSize=0", self.mocks["in_space"].call_args_list[0][0])
@@ -336,18 +404,26 @@ class SpaceDaemonTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "all 3 spaces"):
             spaces.create("f")
 
+    def test_two_screens_never_save_downloads_in_the_same_folder(self):
+        spaces, folders = self.space.Spaces(), set()
+        for n in (spaces.create("Claude"), spaces.create("Codex")):
+            preferences = self.home / f".cache/t3os/spaces/{n}/chrome/Default/Preferences"
+            folders.add(json.loads(preferences.read_text())["download"]["default_directory"])
+            self.assertEqual(preferences.parents[2].stat().st_mode & 0o777, 0o700)
+        self.assertEqual(folders, {f"{self.home}/Downloads/screen-{n}" for n in (1, 2)})
+
     def test_a_new_screen_never_gets_the_files_of_an_old_one(self):
         self.only(1)  # so the next screen must get the old number
         spaces = self.space.Spaces()
         n = spaces.create("Claude")
         folder = self.home / f".cache/t3os/spaces/{n}"
-        (folder / "chrome").mkdir()
+        (folder / "chrome/old").touch()
         with mock.patch.object(self.space.shutil, "rmtree"):  # as when a file cannot be deleted
             spaces.destroy(n)
             with self.assertRaises(RuntimeError):
                 spaces.create("Codex")
         self.assertEqual(spaces.create("Codex"), n)
-        self.assertEqual(list(folder.iterdir()), [])
+        self.assertFalse((folder / "chrome/old").exists())
 
     def test_closing_an_old_screen_keeps_the_new_one_of_the_same_session(self):
         spaces = self.space.Spaces()

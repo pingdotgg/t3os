@@ -50,7 +50,7 @@ Codex. Paste this:
 
 ```text
 Set up t3os for me. Run this command, then follow ~/t3os/setup/PLAYBOOK.md:
-curl -fsSL -o ~/t3os.tar.gz https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz && mkdir ~/t3os && tar xzf ~/t3os.tar.gz -C ~ && rm ~/t3os.tar.gz
+sh -c 'd=$(mktemp -d ~/.t3os.XXXXXX) && curl -fsSL https://github.com/pingdotgg/t3os/releases/latest/download/t3os.tar.gz | tar xzf - -C "$d" && mv "$d/t3os" ~ && rmdir "$d"'
 If ~/t3os already exists, use that folder.
 ```
 
@@ -209,7 +209,8 @@ virtual machine on 2026-12-20. Where no real hardware was tested, the text says 
   An automatic update can bring a kernel before its modules. Run this again, and if
   `modinfo nvidia` still fails, try later. Until then,
   [use Linux 7.0](#use-linux-70-instead-of-73).
-- **Open:** nobody has tested this with a real card, or with Secure Boot on.
+- **Open:** `580` works on a GTX 1060 with Linux 7.3 and Secure Boot on. Nobody has tested
+  `620-open` with a real card, or either driver with Linux 7.0.
 
 ### Some Broadcom Wi-Fi cards have no driver
 

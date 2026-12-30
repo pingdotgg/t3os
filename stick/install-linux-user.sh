@@ -25,12 +25,17 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # Resolve the latest release tag from the releases/latest redirect,
-# avoiding the unauthenticated api.github.com rate limit.
+# avoiding the unauthenticated api.github.com rate limit. Without a tag it fails,
+# so that the caller does not ask for a file with an empty version.
 latest_tag() {
-  local loc
-  loc="$(curl -fsSI -o /dev/null -w '%{redirect_url}' "https://github.com/$1/releases/latest")"
-  [[ -n "$loc" && "$loc" == *"/tag/"* ]] || { warn "could not resolve latest tag for $1"; return 1; }
-  printf '%s\n' "${loc##*/}"
+  local url
+  if url="$(curl -fsSI -o /dev/null -w '%{redirect_url}' "https://github.com/$1/releases/latest")" &&
+    [[ "$url" =~ ^https://github\.com/[^/]+/[^/]+/releases/tag/([^/?#]+)$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    warn "no release tag for $1. Check https://github.com/$1/releases"
+    return 1
+  fi
 }
 
 # install_tarball <name> <url> <path-inside-archive>
@@ -46,6 +51,13 @@ install_file() {
   curl -fsSL -o "$TMP/$1.file" "$2" && install -m 0755 "$TMP/$1.file" "$BIN/$1"
 }
 
+# run_installer <url> <command...>: runs the command on the script from the URL. Not through a pipe,
+# because then the first half of a script runs before curl knows that the download failed.
+run_installer() {
+  local script
+  script="$(curl -fsSL "$1")" && "${@:2}" <<<"$script"
+}
+
 if ! have jq; then
   log "Installing jq (needed to resolve GitHub releases)"
   install_file jq "https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64"
@@ -53,42 +65,42 @@ fi
 
 if ! have delta; then
   log "Installing git-delta"
-  v="$(latest_tag dandavison/delta)"
-  install_tarball delta \
-    "https://github.com/dandavison/delta/releases/download/${v}/delta-${v}-x86_64-unknown-linux-musl.tar.gz" \
-    "delta-${v}-x86_64-unknown-linux-musl/delta"
+  v="$(latest_tag dandavison/delta)" &&
+    install_tarball delta \
+      "https://github.com/dandavison/delta/releases/download/${v}/delta-${v}-x86_64-unknown-linux-musl.tar.gz" \
+      "delta-${v}-x86_64-unknown-linux-musl/delta"
 fi
 
 if ! have lazygit; then
   log "Installing lazygit"
-  v="$(latest_tag jesseduffield/lazygit)"
-  install_tarball lazygit \
-    "https://github.com/jesseduffield/lazygit/releases/download/${v}/lazygit_${v#v}_Linux_x86_64.tar.gz" \
-    "lazygit"
+  v="$(latest_tag jesseduffield/lazygit)" &&
+    install_tarball lazygit \
+      "https://github.com/jesseduffield/lazygit/releases/download/${v}/lazygit_${v#v}_Linux_x86_64.tar.gz" \
+      "lazygit"
 fi
 
 if ! have fd; then
   log "Installing fd"
-  v="$(latest_tag sharkdp/fd)"
-  install_tarball fd \
-    "https://github.com/sharkdp/fd/releases/download/${v}/fd-${v}-x86_64-unknown-linux-musl.tar.gz" \
-    "fd-${v}-x86_64-unknown-linux-musl/fd"
+  v="$(latest_tag sharkdp/fd)" &&
+    install_tarball fd \
+      "https://github.com/sharkdp/fd/releases/download/${v}/fd-${v}-x86_64-unknown-linux-musl.tar.gz" \
+      "fd-${v}-x86_64-unknown-linux-musl/fd"
 fi
 
 if ! have rg; then
   log "Installing ripgrep"
-  v="$(latest_tag BurntSushi/ripgrep)"
-  install_tarball rg \
-    "https://github.com/BurntSushi/ripgrep/releases/download/${v}/ripgrep-${v}-x86_64-unknown-linux-musl.tar.gz" \
-    "ripgrep-${v}-x86_64-unknown-linux-musl/rg"
+  v="$(latest_tag BurntSushi/ripgrep)" &&
+    install_tarball rg \
+      "https://github.com/BurntSushi/ripgrep/releases/download/${v}/ripgrep-${v}-x86_64-unknown-linux-musl.tar.gz" \
+      "ripgrep-${v}-x86_64-unknown-linux-musl/rg"
 fi
 
 if ! have just; then
   log "Installing just"
-  v="$(latest_tag casey/just)"
-  install_tarball just \
-    "https://github.com/casey/just/releases/download/${v}/just-${v}-x86_64-unknown-linux-musl.tar.gz" \
-    "just"
+  v="$(latest_tag casey/just)" &&
+    install_tarball just \
+      "https://github.com/casey/just/releases/download/${v}/just-${v}-x86_64-unknown-linux-musl.tar.gz" \
+      "just"
 fi
 
 # Pinned: newer tokei releases (v13+) ship no prebuilt Linux binaries.
@@ -106,8 +118,8 @@ fi
 
 if ! have cloc; then
   log "Installing cloc"
-  v="$(latest_tag AlDanial/cloc)"
-  install_file cloc "https://github.com/AlDanial/cloc/releases/download/${v}/cloc-${v#v}.pl"
+  v="$(latest_tag AlDanial/cloc)" &&
+    install_file cloc "https://github.com/AlDanial/cloc/releases/download/${v}/cloc-${v#v}.pl"
 fi
 
 if ! have ffmpeg; then
@@ -122,10 +134,10 @@ fi
 
 if ! have hyperfine; then
   log "Installing hyperfine"
-  v="$(latest_tag sharkdp/hyperfine)"
-  install_tarball hyperfine \
-    "https://github.com/sharkdp/hyperfine/releases/download/${v}/hyperfine-${v}-x86_64-unknown-linux-musl.tar.gz" \
-    "hyperfine-${v}-x86_64-unknown-linux-musl/hyperfine"
+  v="$(latest_tag sharkdp/hyperfine)" &&
+    install_tarball hyperfine \
+      "https://github.com/sharkdp/hyperfine/releases/download/${v}/hyperfine-${v}-x86_64-unknown-linux-musl.tar.gz" \
+      "hyperfine-${v}-x86_64-unknown-linux-musl/hyperfine"
 fi
 
 # Go lives in ~/.local/go, with go and gofmt linked into ~/.local/bin.
@@ -157,27 +169,27 @@ fi
 
 if ! have fnm; then
   log "Installing fnm"
-  curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "$BIN" --skip-shell
+  run_installer https://fnm.vercel.app/install bash -s -- --install-dir "$BIN" --skip-shell
 fi
 
 if ! have bun; then
   log "Installing bun"
-  curl -fsSL https://bun.sh/install | bash
+  run_installer https://bun.sh/install bash
 fi
 
 if ! have vp; then
   log "Installing Vite+ (provides vp, node, npm, npx)"
-  curl -fsSL https://vite.plus | bash
+  run_installer https://vite.plus bash
 fi
 
 if ! have pnpm; then
   log "Installing pnpm"
-  curl -fsSL https://get.pnpm.io/install.sh | env SHELL="${SHELL:-/bin/bash}" ENV="$HOME/.bashrc" sh -
+  run_installer https://get.pnpm.io/install.sh env SHELL="${SHELL:-/bin/bash}" ENV="$HOME/.bashrc" sh -
 fi
 
 if ! have opencode; then
   log "Installing OpenCode"
-  curl -fsSL https://opencode.ai/install | bash
+  run_installer https://opencode.ai/install bash
 fi
 
 log "Installing Playwright Chromium (first boot installs its system libraries)"

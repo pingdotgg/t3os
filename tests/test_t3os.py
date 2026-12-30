@@ -1,12 +1,16 @@
 """Tests for the `t3os` command. A local server stands in for GitHub and for the feedback intake."""
 
+import concurrent.futures
 import contextlib
+import errno
+import fcntl
 import http.server
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
+import shutil
 import socket
 import sys
 import tarfile
@@ -188,6 +192,40 @@ class ReleaseTests(CommandTests):
         self.assertIn("does not match its VERSION", out)
         self.assertIn("advice from 0.0.1", out)
         self.assertEqual(list((self.tmp / "cache").glob("*.gz")), [])
+
+    def test_a_cache_that_cannot_be_written_does_not_stop_the_guide(self):
+        self.publish(NEW)
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        for problem, patch in (("No space left on device", mock.patch.object(Path, "write_bytes", side_effect=full)),
+                               ("Not a directory", mock.patch.object(t3os, "CACHE", Path("/dev/null/x")))):
+            for command in (("guide", "catches"), ("update",)):
+                with self.subTest(problem=problem, command=command), patch:
+                    code, out = self.run_command(*command)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn(f"The file of release 0.0.2 could not be saved: {problem}.", out)
+                    self.assertIn("rom t3os 0.0.1 (aaaaaaa)", out)
+
+    def test_a_failed_download_is_not_a_failed_save(self):
+        self.publish(NEW)
+        del self.server.files["/releases/download/v0.0.2/t3os.tar.gz"]
+        with mock.patch.object(t3os, "CACHE", Path("/dev/null/x")):
+            code, out = self.run_command("guide", "catches")
+        self.assertEqual(code, 0, out)
+        self.assertIn("The file of release 0.0.2 did not download. From t3os 0.0.1 (aaaaaaa).", out)
+
+    def test_a_withdrawn_release_in_a_cache_that_cannot_be_written_is_not_used(self):
+        denied = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+        for cached, expected in ((NEXT, OLD), (NEW._replace(commit="d" * 40), OLD), (NEW, NEW)):
+            with self.subTest(cached=cached):
+                shutil.rmtree(self.tmp / "cache", ignore_errors=True)
+                self.publish(cached)
+                self.run_command("guide")
+                self.publish(NEXT if cached == NEW else NEW)
+                with mock.patch.object(Path, "write_bytes", side_effect=denied), \
+                        mock.patch.object(Path, "unlink", side_effect=denied):
+                    out = self.run_command("guide", "catches")[1]
+                self.assertIn("could not be saved: Permission denied.", out)
+                self.assertIn(f"From t3os {expected}.", out)
 
     def test_a_new_release_can_add_a_topic(self):
         self.publish(NEW, **{"docs/guide.txt": "# note\nfans  docs/fans.md  Loud fans\n", "docs/fans.md": "clean them"})
@@ -385,6 +423,16 @@ class UpdateTests(CommandTests):
         self.assertEqual(t3os.history()[1], 1, "the broken line stays, and nothing else broke")
         self.assertEqual(self.run_command("update", "start")[0], 1, "nothing newer")
 
+    def test_a_cache_that_cannot_be_written_does_not_hide_the_record(self):
+        self.publish(NEW)
+        self.assertEqual(self.run_command("update", "start")[0], 0)
+        with mock.patch.object(t3os, "CACHE", Path("/dev/null/x")):  # fails for root too
+            code, out = self.run_command("update", "done", stdin='{"applied": []}')
+        self.assertEqual(code, 0, out)
+        self.assertIn("Only the notice cache could not be written", out)
+        self.assertIn("Recorded: updated.", out)
+        self.assertEqual(self.lines()[-1]["kind"], "updated")
+
     def test_info_keeps_pending_items_after_later_history_entries(self):
         self.publish(NEW)
         self.assertEqual(self.run_command("update", "start")[0], 0)
@@ -450,6 +498,39 @@ class UpdateTests(CommandTests):
         self.assertIn("0.0.11 is out", self.notice(days=3))
         self.publish(OLD)  # withdrawn
         self.assertEqual(self.notice(days=4), "")
+
+    def test_an_overlapping_refresh_keeps_the_acknowledgment(self):
+        self.publish(NEW)
+        write, flock = Path.write_text, fcntl.flock
+        contested = threading.Event()
+        acknowledgment = None
+
+        def observe_lock(file, mode):
+            try:
+                return flock(file, mode | fcntl.LOCK_NB)
+            except BlockingIOError:
+                contested.set()
+                return flock(file, mode)
+
+        def overlap(path, data):
+            nonlocal acknowledgment
+            if json.loads(data).get("newest") and acknowledgment is None:
+                # Let the other writer either commit (old behavior) or reach the
+                # held lock before the refresh writes its snapshot.
+                pending = worker.submit(t3os.notice_state, told=time.time())
+                pending.add_done_callback(lambda _: contested.set())
+                if contested.wait(timeout=5):
+                    acknowledgment = pending
+            return write(path, data)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:
+            with mock.patch.object(fcntl, "flock", observe_lock), mock.patch.object(Path, "write_text", overlap):
+                self.notice()
+        self.assertIsNotNone(acknowledgment, "second writer never contended with the refresh")
+        self.assertIn("told", acknowledgment.result())
+        self.assertEqual(self.notice(), "")
+        self.assertEqual(len(self.server.asked), 1)
+        self.assertIn("0.0.2 is out", self.notice(days=1))
 
     def test_notice_does_not_repeat_a_withdrawn_release(self):
         self.publish(NEW)
@@ -532,6 +613,23 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(clean("r8152 2-1:1.0 enx00005e005301: renamed from eth0\n    altname wlx00005e005302"),
                          "r8152 2-1:1.0 enxMAC: renamed from eth0\n    altname wlxMAC")
         plain = "enp3s0 wlp2s0 enx00aa eth0"
+        self.assertEqual(clean(plain), plain)
+
+    def test_mask_hides_short_ipv6_addresses(self):
+        clean = doctor.masker("box", {"attic"}, "octocat")
+        self.assertEqual(clean("unreachable 2001:db8:1::/48 dev lo\nFrom 2001::5: icmp_seq=1, [2001::5]:443, 2001:DB8::."),
+                         "unreachable IP/48 dev lo\nFrom IP: icmp_seq=1, [IP]:443, IP.")
+        self.assertEqual(clean("client[IPv6:2001::5] addr:fe80::1 src:2001:db8::"), "client[IPv6:IP] addr:IP src:IP")
+        self.assertEqual(clean("from ::ffff:c000:201 to [::ffff:c000:201]:443, src:::ffff:c000:201"), "from IP to [IP]:443, src:IP")
+        self.assertEqual(clean("ping 2001:db8::{1,2}, 2001:db8::*, {2001:db8::}"), "ping IP{1,2}, IP*, {IP}")
+        self.assertEqual(clean("[::1234]:443, [fd00::10:20:30:40:50:60], 2001:db8::1:https, 1:2:3:4:5:6:7:8"), "[IP]:443, [IP], IP:https, IP")
+        self.assertEqual(clean("fdab::/48 [fdab::dead]:443 via ::beef, or E::A in code"), "IP/48 [IP]:443 via IP, or IP in code")
+        self.assertEqual(clean("ether aa:bb:cc:dd:ee:ff, lladdr:aa:bb:cc:dd:ee:ff"), "ether MAC, lladdr:MAC")
+        plain = "serde::de::Error at 12:34:56, std::fs::read, a::before, 0000:01:00.0, ::1 and [::]:3773"
+        self.assertEqual(clean(plain), plain)
+        plain = "std::f32::consts::PI, use serde::de; *:80, :::22, test_a.py::TestB::test_c, 12:34:56: refused"
+        self.assertEqual(clean(plain), plain)
+        plain = "address already in use ::1:3773; ::1:22: refused; use cc::{Build, Tool}; use cc::*;"
         self.assertEqual(clean(plain), plain)
 
 
