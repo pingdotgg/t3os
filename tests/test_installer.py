@@ -303,7 +303,7 @@ make_data_volumes
     HOME = "-y -n home -l 100%FREE ubuntu-vg-1"
 
     def test_t3_gets_a_quarter_of_the_space_within_limits(self):
-        for free, size in ((64, 32), (256, 64), (1700, 128)):
+        for free, size in ((85, 32), (256, 64), (1700, 128)):
             self.assertEqual(self.allocate(free), [f"-y -n t3 -L {size}g ubuntu-vg-1", self.HOME])
 
     def test_retry_after_reserving_t3_only_adds_home(self):
@@ -311,26 +311,33 @@ make_data_volumes
         self.assertEqual(self.allocate(0, existing="home"), [])
 
     def test_small_disk_has_one_volume(self):
-        self.assertEqual(self.allocate(63), [self.HOME])
+        self.assertEqual(self.allocate(84), [self.HOME])
 
-    def test_swap_is_at_most_an_eighth_of_the_disk(self):
+    def test_swap_is_at_most_an_eighth_of_the_disk_and_on_a_small_one_a_file(self):
         script = r"""
 . "$1"
 PATH=/nonexistent
 vg=ubuntu-vg-1
 vg_gib() { echo "$group_gib"; }
+root_gib() { echo "$((group_gib < 200 ? group_gib / 2 : 100))"; }
 awk() { echo "$ram_gib"; }
 lvs() { return 1; }
 lvcreate() { echo "$@"; }
-blkid() { echo swap; }
+blkid() { [[ $* == *swap.img ]] || echo swap; }
+fallocate() { echo "$@"; }
+chmod() { :; }
+mkswap() { :; }
 make_swap
+echo "$swap"
 """
-        for disk, ram, size in ((61, 8, 7), (126, 8, 15), (500, 16, 32), (500, 64, 62), (1800, 64, 64)):
+        for disk, ram, size, file in ((61, 8, 7, False), (126, 8, 15, True), (235, 64, 29, True), (500, 16, 32, False),
+                                      (500, 64, 62, False), (1800, 64, 64, False)):
             with self.subTest(disk=disk, ram=ram):
                 result = subprocess.run(
                     ["bash", "-c", script, "storage", STICK / "root/usr/local/lib/t3os/storage.sh"],
                     env={"group_gib": str(disk), "ram_gib": str(ram)}, text=True, capture_output=True)
-                self.assertEqual(result.stdout, f"-y -n swap -L {size}g ubuntu-vg-1\n", result.stderr)
+                self.assertEqual(result.stdout, f"-l {size}g /swap.img\n/swap.img\n" if file else
+                                 f"-y -n swap -L {size}g ubuntu-vg-1\n/dev/ubuntu-vg-1/swap\n", result.stderr)
 
 
 class FirstBootTests(unittest.TestCase):
