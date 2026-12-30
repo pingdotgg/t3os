@@ -54,7 +54,7 @@ class DesktopMcpTests(unittest.TestCase):
         server = load_server()
         server.SHARED_DISPLAY = None
         server.current = lambda: {"n": 7, "display": ":107", "port": 5917}
-        with mock.patch.object(server, "check_screen"), mock.patch.object(server, "shared_on_tailnet"):
+        with mock.patch.object(server, "check_screen"), mock.patch.object(server, "tailnet_host"):
             self.assertIn(" ~/Downloads/screen-7/.", server.screen_info())
         with mock.patch.object(server, "spawn"):
             self.assertIn(" ~/Downloads/screen-7/.", server.open_url("https://example.org"))
@@ -110,9 +110,18 @@ class DesktopMcpTests(unittest.TestCase):
                     self.assertIn("vnc://localhost:5911", info)
                     self.assertIn("DISPLAY=:101", info)
             # The daemon shares a new screen just after the agent gets it.
-            status.side_effect = [b'{}', b'{"TCP":{"5911":{"TCPForward":"localhost:5911"}}}']
-            self.assertIn("vnc://example:5911", server.screen_info())
-            self.assertEqual(status.call_args[0][0], ["tailscale", "serve", "status", "--json"])
+            ready = b'{"TCP":{"5911":{"TCPForward":"localhost:5911"}}}'
+            # After a reinstall, the old PC can still have the name "example" on the tailnet.
+            node = b'{"BackendState":"Running","Self":{"HostName":"example","DNSName":"example-1.example.ts.net."}}'
+            status.side_effect = [b'{}', ready, node]
+            self.assertIn("vnc://example-1:5911", server.screen_info())
+            self.assertEqual(status.call_args_list[-2].args[0], ["tailscale", "serve", "status", "--json"])
+            self.assertEqual(status.call_args.args[0], ["tailscale", "status", "--json", "--peers=false"])
+            # After tailscale down, the forward and DNS name can both still be there.
+            for state in (node.replace(b"Running", b"Stopped"), b'{"BackendState":"Running","Self":{}}',
+                          subprocess.TimeoutExpired("tailscale", 1)):
+                status.side_effect = [ready, state]
+                self.assertIn("5911:localhost:5911 example`", server.screen_info())
             clock.monotonic.return_value, status.side_effect = 0, slow
             self.assertNotIn("vnc://example", server.screen_info())
             self.assertAlmostEqual(clock.monotonic.return_value, 1)  # with slow replies too

@@ -285,17 +285,25 @@ def check_screen(d: str, kind: str) -> None:
         raise RuntimeError(f"Cannot connect to {kind} screen {d}.")
 
 
-def shared_on_tailnet(port: int) -> bool:
+def tailnet_host(port: int) -> str:
     deadline = time.monotonic() + 1  # the daemon can still be busy with a new screen
     while True:
         try:
             status = subprocess.check_output(["tailscale", "serve", "status", "--json"],
                                              stderr=subprocess.DEVNULL, timeout=deadline - time.monotonic())
             forward = ((json.loads(status) or {}).get("TCP") or {}).get(str(port))
+            if forward == {"TCPForward": f"localhost:{port}"}:
+                # Tailscale can give the PC a different name, for example after a reinstall.
+                info = subprocess.check_output(["tailscale", "status", "--json", "--peers=false"],
+                                               stderr=subprocess.DEVNULL, timeout=deadline - time.monotonic())
+                node = json.loads(info)
+                if node.get("BackendState") != "Running":
+                    return ""  # tailscale down keeps the forward and the name
+                return node.get("Self", {}).get("DNSName", "").partition(".")[0]
         except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
-            return False
+            return ""
         if forward or time.monotonic() + 0.1 > deadline:
-            return forward == {"TCPForward": f"localhost:{port}"}
+            return ""
         time.sleep(0.1)
 
 
@@ -308,12 +316,13 @@ def screen_info() -> str:
         check_screen(SHARED_DISPLAY, "shared")
         return f"Shared screen DISPLAY={SHARED_DISPLAY}."
     s = current()
-    d, host, port = s["display"], os.uname().nodename, s["port"]
+    d, port = s["display"], s["port"]
     check_screen(d, "private")
     shell = f'Run `echo "$DISPLAY"` in the next shell. If it differs, prefix GUI commands with DISPLAY={d}.'
-    if shared_on_tailnet(port):
+    if host := tailnet_host(port):
         watch = f"To watch: vnc://{host}:{port} on the tailnet (without one, SSH tunnel to port {port})"
     else:
+        host = os.uname().nodename
         watch = ("Could not confirm Tailscale sharing. To watch, use an SSH tunnel "
                  f"(`ssh -o ExitOnForwardFailure=yes -L {port}:localhost:{port} {host}`, then `vnc://localhost:{port}`)")
     return told(f"Private screen: space {s['n']}, DISPLAY={d}. {shell} {watch}, or t3os on the "
