@@ -107,6 +107,7 @@ class AgentShellTests(unittest.TestCase):
                             ["bash", "-c", """
                             echo "$DISPLAY"
                             env -u DISPLAY bash -c 'echo "${DISPLAY-unset}"'
+                            DISPLAY=:380 bash -c 'echo "$DISPLAY"'  # such as xvfb-run
                             env -u DISPLAY T3OS_AGENT=codex CODEX_THREAD_ID=inner bash -c 'echo "${DISPLAY-unset}"'
                             """], text=True, stdin=subprocess.DEVNULL, env=env)
-                        self.assertEqual(out.split(), [parent, "unset", nested])
+                        self.assertEqual(out.split(), [parent, "unset", ":380", nested])

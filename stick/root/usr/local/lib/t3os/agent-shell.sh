@@ -13,8 +13,8 @@ if [[ $_t3os_key =~ ^[a-zA-Z0-9-]{1,64}$ ]]; then
   # Older T3 servers can still pass the shared viewer's DISPLAY to agents.
   # Keep explicit displays such as SSH forwarding and xvfb-run.
   if [[ -n ${T3OS_DISPLAY:-} ]]; then
-    # As with a private screen, respect env -u DISPLAY in a child shell.
-    if [[ -n ${DISPLAY:-} || ${T3OS_SCREEN:-} != "$_t3os_key $T3OS_DISPLAY" ]]; then
+    # Once per session, as with a private screen. A child shell keeps env -u DISPLAY and xvfb-run.
+    if [[ ${T3OS_SCREEN:-} != "$_t3os_key $T3OS_DISPLAY" ]]; then
       export DISPLAY="$T3OS_DISPLAY" T3OS_SCREEN="$_t3os_key $T3OS_DISPLAY"
     fi
   elif [[ ${DISPLAY:-} == :99 ]]; then
