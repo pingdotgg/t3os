@@ -596,7 +596,7 @@ class DevToolsTests(unittest.TestCase):
 
 
 class AgentUpdateTests(unittest.TestCase):
-    def update(self, *tools):
+    def update(self, *tools, codex=".codex/packages/standalone/releases/1/bin/codex"):
         """Runs the hourly job with stand-ins for these tools. Returns its result and their calls."""
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir, log = Path(tmp, ".local/bin"), Path(tmp, "log")
@@ -605,8 +605,12 @@ class AgentUpdateTests(unittest.TestCase):
                 script = f'#!/bin/sh\necho "{name} $*" >>{log}\n'
                 if name == "curl":
                     script += f"echo 'echo installer $CODEX_NON_INTERACTIVE >>{log}'\n"
-                Path(bin_dir, name).write_text(script)
-                Path(bin_dir, name).chmod(0o755)
+                file = Path(tmp, codex) if name == "codex" else Path(bin_dir, name)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(script)
+                file.chmod(0o755)
+                if name == "codex":
+                    Path(bin_dir, name).symlink_to(file)
             result = subprocess.run(["bash", str(STICK / "root/usr/local/bin/t3os-update-agents")],
                                     env={"HOME": tmp}, text=True, capture_output=True)
             return result, log.read_text().splitlines()
@@ -616,6 +620,11 @@ class AgentUpdateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls, ["curl -fsSL https://chatgpt.com/codex/install.sh", "installer 1",
                                  "claude install latest", "codex --version", "claude --version"])
+
+    def test_a_codex_from_npm_updates_itself(self):
+        result, calls = self.update("codex", "claude", codex=".local/lib/node_modules/@openai/codex/bin/codex.js")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["codex update", "claude install latest", "codex --version", "claude --version"])
 
     def test_the_hourly_update_does_not_bring_back_a_removed_codex(self):
         result, calls = self.update("claude")
