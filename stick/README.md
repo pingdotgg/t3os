@@ -212,8 +212,9 @@ sudo fwupdmgr --no-reboot-check set-bios-setting com.amd-gpu.uma_carveout '(8 GB
 `VERSION` in the root of the repo has the number and the stage. Each release gets a
 new number, also a small fix. The commit in it is a placeholder. Git fills it in when
 it makes a tarball, and in a clone `build.sh` asks Git. Without a commit the build
-stops. If you changed files in `stick/`, the record says `"modified": true` and keeps
-the commit that you started from.
+stops. If you added, changed or removed files in `stick/`, `bin/` or `docs/`, or changed
+the main `README.md` or `UPDATING.md`, the record says `"modified": true` and keeps the
+commit that you started from. In a clone, only uncommitted changes count, also in `VERSION`.
 
 `build.sh` writes the first line of `/var/lib/t3os/history.jsonl`, the one record of
 what a PC was installed from and how it was updated:
@@ -225,6 +226,8 @@ what a PC was installed from and how it was updated:
 - `commit` has all 40 characters. `build` is the build ID, also in `/etc/t3os/build-id`.
 - An update adds a line. In every line, `version`, `stage`, `commit` and `modified`
   say what the PC runs after that event. An update that stops halfway keeps the old ones.
+  After a finished update, `commit` is the one of the new release, and `modified` is true
+  if the update kept local changes.
 - `null` means unknown. Never guess a commit.
 - Trust the order of the lines more than the times. The installer has no network, so
   first boot sets the time of the first line, after it corrected the clock.
