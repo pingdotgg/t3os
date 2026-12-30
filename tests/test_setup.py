@@ -476,28 +476,6 @@ tar() { :; }
                                         env={"screens": screens}, text=True, capture_output=True)
                 self.assertEqual("started update" in result.stdout, screens in ("fresh", "idle"), result.stderr)
 
-    def test_desktop_restores_the_main_screen_after_each_viewer_resize(self):
-        # Xvnc keeps the name 1440x900 reserved even when the viewer removed
-        # that mode from VNC-0. A mode we add survives the next resize.
-        script = (STICK / "desktop.sh").read_text()
-        setup = re.search(r"r '(systemctl --user daemon-reload[^']+)'", script)[1]
-        mocks = r"""
-systemctl() { if [[ $2 == restart ]]; then echo restarted; fi; }
-xdpyinfo() { echo "  dimensions: 1000x660 pixels"; }
-xrandr() {
-    case "$1" in
-        --newmode) [[ $2 != 1440x900 && -z $created ]] && created=$2 ;;
-        --addmode) [[ $2 == VNC-0 && $3 == "$created" ]] && attached=$3 ;;
-        --output) [[ $2 == VNC-0 && $3 == --mode && $4 == "$attached" ]] && echo restored ;;
-        *) return 1 ;;
-    esac
-}
-"""
-        result = subprocess.run(["bash", "-c", mocks + setup + " &&\n" + setup],
-                                env={}, text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["restored", "restarted"] * 2)
-
     def test_codex_keeps_one_desktop_table(self):
         writer = (STICK / "desktop.sh").read_text().split("r 'python3 -' <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
         old, new = 'command = "/opt/t3os/desktop-mcp/bin/python"\n', 'command = "/usr/bin/python3"\n'
@@ -514,6 +492,27 @@ xrandr() {
                 self.assertEqual(text.count('default_tools_approval_mode = "approve"'), 1, text)
                 self.assertIn(header, text)
                 self.assertIn(("\n  " if header else "\n") + new, text)
+
+    def test_desktop_restores_the_main_screen_after_each_viewer_resize(self):
+        setup = re.search(r"r '(systemctl --user daemon-reload[^']+)'", (STICK / "desktop.sh").read_text())[1]
+        # As Xvnc does after a viewer changed the size: the name 1440x900 is in use, but not on VNC-0.
+        # A mode of our own stays, and a second --addmode works.
+        mocks = r"""
+systemctl() { if [[ $2 == restart ]]; then echo restarted; fi; }
+xdpyinfo() { echo "  dimensions:    $size pixels (264x174 millimeters)"; }
+xrandr() {
+    case "$1" in
+        --newmode) [[ $2 != 1440x900 && $2 != "$ours" ]] && ours=$2 ;;
+        --addmode) [[ $2 == VNC-0 && $3 == "$ours" ]] ;;
+        --output) [[ $2 == VNC-0 && $4 == "$ours" ]] && echo restored ;;
+    esac
+}
+"""
+        for size, output in (("1000x660", ["restored", "restarted"] * 2), ("1440x900", ["restarted"] * 2)):
+            with self.subTest(size=size):
+                result = subprocess.run(["bash", "-c", mocks + setup + " &&\n" + setup], env={"size": size},
+                                        text=True, capture_output=True)
+                self.assertEqual((result.returncode, result.stdout.splitlines()), (0, output), result.stderr)
 
 
 class GitHubSetupTests(unittest.TestCase):
