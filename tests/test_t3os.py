@@ -633,10 +633,16 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(clean(f"ssid={text}\nSSID: '{text}' ok"), "ssid=[redacted]\nSSID: '[redacted]' ok")
         plain = r"Sam\xe2\x80\x99s phone"
         self.assertEqual(clean(plain), plain)
-        clean = doctor.masker("box", {"attic"}, "octocat", [" Sam’s net ", "Code"])
-        self.assertEqual(clean(r"SSID: \x20Sam\xe2\x80\x99s net\x20 in /home/octocat/Code/shop/a.py"),
-                         "SSID: [redacted] in ~/[redacted]/[redacted]")
+        clean = doctor.masker("box", {"attic"}, "octocat", [" Sam’s net "])
+        self.assertEqual(clean(r"SSID: \x20Sam\xe2\x80\x99s net\x20"), "SSID: [redacted]")
         self.assertEqual(doctor.masker("box", {"attic"}, "octocat", ["Aé", "ok"])(r"Aé A\xc3\xa9 ok"), "[redacted] [redacted] ok")
+
+    def test_mask_hides_projects_also_when_a_wifi_has_the_name_of_a_folder(self):
+        paths = "/home/octocat/Code/shop/a.py ~/.t3/scratch/my-tax/x '/home/octocat/.t3/projects/shop' /Users/octocat/src/shop"
+        for wifi in ("home", "Users", "octocat", "Code", "src", "projects", "scratch", ".t3", "~"):
+            for text in (wifi, wifi + " "):  # as `t3os feedback` gives it
+                out = doctor.masker("box", {"attic"}, "octocat", [text, text.strip()])(paths)
+                self.assertNotRegex(out, "shop|my-tax|octocat", wifi)
 
     def test_mask_hides_the_folder_names_of_claude_code(self):
         clean = doctor.masker("box", {"attic"}, "octocat")
