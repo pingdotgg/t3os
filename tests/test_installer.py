@@ -596,7 +596,8 @@ class DevToolsTests(unittest.TestCase):
 
 
 class AgentUpdateTests(unittest.TestCase):
-    def update(self, *tools, codex=".codex/packages/standalone/releases/1/bin/codex"):
+    def update(self, *tools, codex=".codex/packages/standalone/releases/1/bin/codex",
+               removed=False):
         """Runs the hourly job with stand-ins for these tools. Returns its result and their calls."""
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir, log = Path(tmp, ".local/bin"), Path(tmp, "log")
@@ -611,6 +612,8 @@ class AgentUpdateTests(unittest.TestCase):
                 file.chmod(0o755)
                 if name == "codex":
                     Path(bin_dir, name).symlink_to(file)
+                    if removed:
+                        file.unlink()
             result = subprocess.run(["bash", str(STICK / "root/usr/local/bin/t3os-update-agents")],
                                     env={"HOME": tmp}, text=True, capture_output=True)
             return result, log.read_text().splitlines()
@@ -628,5 +631,10 @@ class AgentUpdateTests(unittest.TestCase):
 
     def test_the_hourly_update_does_not_bring_back_a_removed_codex(self):
         result, calls = self.update("claude")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(calls, ["claude install latest", "claude --version"])
+
+    def test_the_hourly_update_does_not_bring_back_a_codex_whose_link_is_left(self):
+        result, calls = self.update("codex", "claude", removed=True)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(calls, ["claude install latest", "claude --version"])
