@@ -321,6 +321,13 @@ class FeedbackTests(CommandTests):
             self.assertNotIn(private, both)
         self.assertIn("/etc/t3os/wifi.yaml", both)
 
+    def test_a_wifi_name_with_a_special_space_is_masked(self):
+        wifi = mock.Mock(stdout='"Sam’s\u00a0iPhone": {password: "x"}')
+        with mock.patch.object(t3os.subprocess, "run", return_value=wifi):
+            clean = t3os.masker()
+        for text in ("Sam’s\u00a0iPhone", t3os.tidy("Sam’s\u00a0iPhone"), r"Sam\xe2\x80\x99s\xc2\xa0iPhone"):
+            self.assertEqual(clean(f"ssid={text}"), "ssid=[redacted]")
+
     def test_drop_deletes_and_long_text_is_refused(self):
         _, _, [name] = self.draft()
         self.assertEqual(self.run_command("feedback", "drop", name)[0], 0)
@@ -626,7 +633,7 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(clean(f"ssid={text}\nSSID: '{text}' ok"), "ssid=[redacted]\nSSID: '[redacted]' ok")
         plain = r"Sam\xe2\x80\x99s phone"
         self.assertEqual(clean(plain), plain)
-        self.assertEqual(doctor.masker("box", {"attic"}, "octocat", ["Aé"])(r"ssid=A\xc3\xa9"), "ssid=[redacted]")
+        self.assertEqual(doctor.masker("box", {"attic"}, "octocat", ["Aé", "ok"])(r"Aé A\xc3\xa9 ok"), "[redacted] [redacted] ok")
 
     def test_mask_hides_the_folder_names_of_claude_code(self):
         clean = doctor.masker("box", {"attic"}, "octocat")

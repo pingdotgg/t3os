@@ -1426,7 +1426,7 @@ def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
         return [text, ascii_only(text.replace("\\", r"\\").replace('"', r'\"')), ascii_only(text.replace("\\", r"\x5c"))]
 
     # The longest first everywhere, or a short text that is part of a longer one leaves the rest of it.
-    private = {form for text in private if text != user for form in forms(text) if len(form) > 2}
+    private = {form for text in private if text != user for form in forms(text) if len(form.encode()) > 2}
     rules = [(word(text), "[redacted]") for text in sorted(private, key=len, reverse=True)]
     rules += [  # T3 Code's rules for secrets (apps/server/src/feedback/scrubFeedback.ts)
         (r"\b[a-zA-Z][\w+.-]*://[^\s/@]+@\S+", "[redacted]"),
