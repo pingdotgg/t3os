@@ -551,6 +551,21 @@ class DevToolsTests(unittest.TestCase):
                 self.assertEqual(Path(tmp, "ran").read_text(), ran.format(tmp), result.stdout + result.stderr)
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
+    def test_half_of_an_installer_does_not_run_in_first_boot(self):
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        tools = "try_tool_install() {" + text.split("\ntry_tool_install() {", 1)[1].split("\n# The agent screen:", 1)[0]
+        # as_user runs its commands in the same way, but as the user.
+        script = """as_user() { bash -c "set -o pipefail; $1"; }\none_apt() { :; }\nsleep() { :; }\n""" + tools + "\ntools"
+        for status, ran in (("18", ""), ("0", "https://vite.plus\nhttps://astral.sh/uv/install.sh\n")):
+            with self.subTest(curl=status), tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "curl").write_text('#!/bin/sh\necho "echo $2 >>ran"\nexit $STATUS\n')
+                Path(tmp, "curl").chmod(0o755)
+                for name in ("bash", "sh"):
+                    Path(tmp, name).symlink_to(shutil.which(name))
+                Path(tmp, "ran").touch()
+                subprocess.run(["bash", "-c", script], cwd=tmp, env={"PATH": tmp, "STATUS": status}, capture_output=True)
+                self.assertEqual(Path(tmp, "ran").read_text(), ran)
+
     def test_a_failed_playwright_chromium_download_fails_verification(self):
         stubs = dict.fromkeys("git gh delta lazygit tig rg fd jq btop tmux fnm ffmpeg yt-dlp cloc tokei just curl hyperfine go vp pnpm opencode".split(), "") | {
             "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',
