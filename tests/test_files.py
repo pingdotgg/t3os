@@ -57,6 +57,20 @@ class FileTests(unittest.TestCase):
                 re.search(r"[>|] */etc/issue(?!\.d/)|sed -i.* /etc/issue(?!\.d/)", path.read_text(errors="ignore"))]
         self.assertEqual(ours, [])
 
+    def test_the_screen_services_run_only_in_the_account_of_t3os(self):
+        me = subprocess.check_output(["id", "-un"], text=True).strip()
+        for unit in ("display", "wm", "panel", "spaced"):
+            text = (ROOT / f"etc/systemd/user/t3os-{unit}.service").read_text()
+            [script] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)
+            for owner, runs in ((f"T3OS_USER={me}\n", True), ("T3OS_USER=root\n", me == "root"),
+                                ("T3OS_USER=no-such-user\n", True), (None, True)):  # a renamed account, an old server
+                with self.subTest(unit=unit, owner=owner), tempfile.TemporaryDirectory() as tmp:
+                    if owner:
+                        Path(tmp, "settings").write_text(owner)
+                    command = script.replace("$$", "$").replace("%u", me).replace("/etc/t3os", tmp)
+                    done = subprocess.run(["sh", "-c", command], capture_output=True)
+                    self.assertEqual(done.returncode == 0, runs)
+
     def test_programs_are_executable_in_git(self):
         """late.sh sets the modes at the install, but an update takes them from Git (UPDATING.md)."""
         for folder in ("usr/local/bin", "usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):

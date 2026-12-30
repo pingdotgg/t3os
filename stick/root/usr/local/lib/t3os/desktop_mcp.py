@@ -77,8 +77,8 @@ def daemon(msg: dict, retry: bool = True) -> dict:
         except OSError:
             owner = None  # no service yet: the connection below says so
         if owner and (not stat.S_ISDIR(owner.st_mode) or owner.st_uid != os.getuid()):
-            raise RuntimeError(f"{SPACES} does not belong to this user. Remove it (sudo rm -rf {SPACES}), "
-                               "then run: systemctl --user restart t3os-spaced")
+            raise RuntimeError(f"{SPACES} does not belong to this user, so this session gets no screen. The open "
+                               f"screens of user ID {owner.st_uid} can be in it. Ask your user before you delete it.")
         conn = socket.socket(socket.AF_UNIX)
         try:
             conn.connect(f"{SPACES}/ctl.sock")
