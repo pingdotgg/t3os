@@ -66,7 +66,8 @@ class FileTests(unittest.TestCase):
             self.assertEqual(vm.read_text(), "[Login]\nHandlePowerKey=poweroff\n")
         [base] = (ROOT / "etc/systemd/logind.conf.d").iterdir()
         [condition] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", unit, flags=re.M)
-        for more, runs in (("", True), ("HandlePowerKey=reboot\n", False), ("#HandlePowerKey=reboot\n", True)):
+        for more, runs in (("", True), ("HandlePowerKey=reboot\n", False), (" HandlePowerKey\t= reboot\n", False),
+                           ("#HandlePowerKey=reboot\n", True)):
             shell = condition.replace("systemd-analyze cat-config systemd/logind.conf", "cat")
             done = subprocess.run(["sh", "-c", shell], input=base.read_text() + more, text=True)
             self.assertEqual(done.returncode == 0, runs, more)  # a changed value stays
