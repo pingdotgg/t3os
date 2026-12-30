@@ -65,8 +65,11 @@ class FileTests(unittest.TestCase):
             [vm] = Path(tmp, "run").iterdir()
             self.assertEqual(vm.read_text(), "[Login]\nHandlePowerKey=poweroff\n")
         [base] = (ROOT / "etc/systemd/logind.conf.d").iterdir()
-        [value] = re.findall(r"^ExecCondition=/usr/bin/grep -qx (\S+) \S+/" + base.name + "$", unit, flags=re.M)
-        self.assertIn(value, base.read_text().splitlines())  # a changed value stays
+        [condition] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", unit, flags=re.M)
+        for more, runs in (("", True), ("HandlePowerKey=reboot\n", False), ("#HandlePowerKey=reboot\n", True)):
+            shell = condition.replace("systemd-analyze cat-config systemd/logind.conf", "cat")
+            done = subprocess.run(["sh", "-c", shell], input=base.read_text() + more, text=True)
+            self.assertEqual(done.returncode == 0, runs, more)  # a changed value stays
         self.assertLess(base.name, vm.name)  # logind sorts by name, in /etc and /run together. The last one wins.
 
     def test_the_login_screen_leaves_the_file_of_ubuntu_alone(self):
