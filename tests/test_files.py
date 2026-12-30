@@ -3,6 +3,7 @@ Run: python3 -m unittest discover tests"""
 
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -58,11 +59,12 @@ class FileTests(unittest.TestCase):
         self.assertEqual(ours, [])
 
     def test_the_screen_services_run_only_in_the_account_of_t3os(self):
-        me = subprocess.check_output(["id", "-un"], text=True).strip()
+        me = pwd.getpwuid(os.getuid()).pw_name
+        other = next(user.pw_name for user in pwd.getpwall() if user.pw_name != me)
         for unit in ("display", "wm", "panel", "spaced"):
             text = (ROOT / f"etc/systemd/user/t3os-{unit}.service").read_text()
             [script] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)
-            for owner, runs in ((f"T3OS_USER={me}\n", True), ("T3OS_USER=nobody\n", me == "nobody"),
+            for owner, runs in ((f"T3OS_USER={me}\n", True), (f"T3OS_USER={other}\n", False),
                                 ("T3OS_USER=no-such-user\n", True), (None, True)):  # a renamed account, an old server
                 with self.subTest(unit=unit, owner=owner), tempfile.TemporaryDirectory() as tmp:
                     if owner:
@@ -80,8 +82,8 @@ class FileTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
     def test_the_folder_of_the_screens_goes_only_at_a_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp, "tmp/t3os-spaces/by-key")
-            folder.mkdir(parents=True)
+            folder = Path(tmp, "tmp/t3os-spaces")
+            Path(folder, "by-key").mkdir(parents=True)
             for boot, stays in (([], True), (["--boot"], False)):
                 subprocess.run(["systemd-tmpfiles", f"--root={tmp}", "--create", "--remove", *boot,
                                 ROOT / "etc/tmpfiles.d/t3os-spaces.conf"], check=True)
