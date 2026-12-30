@@ -626,6 +626,7 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(clean(f"ssid={text}\nSSID: '{text}' ok"), "ssid=[redacted]\nSSID: '[redacted]' ok")
         plain = r"Sam\xe2\x80\x99s phone"
         self.assertEqual(clean(plain), plain)
+        self.assertEqual(doctor.masker("box", {"attic"}, "octocat", ["Aé"])(r"ssid=A\xc3\xa9"), "ssid=[redacted]")
 
     def test_mask_hides_the_folder_names_of_claude_code(self):
         clean = doctor.masker("box", {"attic"}, "octocat")

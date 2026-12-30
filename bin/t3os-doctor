@@ -1415,16 +1415,19 @@ def mask_ipv6(match: "re.Match[str]") -> str:
 
 def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
     """Replaces what is private in a text for a public report. `t3os feedback` uses it too."""
-    def char(c: str) -> str:  # wpa_supplicant and iw print é as \xc3\xa9, and " as \"
-        if c.isascii() and (c.isalnum() or c in " -_"):
-            return re.escape(c)
-        return r"(?:\\?%s|%s)" % (re.escape(c), "".join(r"\\x%02x" % byte for byte in c.encode()))
-
     def word(text: str) -> str:
-        return rf"(?<![\w-]){''.join(map(char, text))}(?![\w-])"
+        return rf"(?<![\w-]){re.escape(text)}(?![\w-])"
+
+    def forms(text: str) -> List[str]:
+        """The text, and how wpa_supplicant and iw print it: é is \\xc3\\xa9 there."""
+        def ascii_only(value: str) -> str:
+            return "".join(c if c.isascii() else "".join(r"\x%02x" % byte for byte in c.encode()) for c in value)
+
+        return [text, ascii_only(text.replace("\\", r"\\").replace('"', r'\"')), ascii_only(text.replace("\\", r"\x5c"))]
 
     # The longest first everywhere, or a short text that is part of a longer one leaves the rest of it.
-    rules = [(word(text), "[redacted]") for text in sorted(private, key=len, reverse=True) if len(text) > 2 and text != user]
+    private = {form for text in private if text != user for form in forms(text) if len(form) > 2}
+    rules = [(word(text), "[redacted]") for text in sorted(private, key=len, reverse=True)]
     rules += [  # T3 Code's rules for secrets (apps/server/src/feedback/scrubFeedback.ts)
         (r"\b[a-zA-Z][\w+.-]*://[^\s/@]+@\S+", "[redacted]"),
         (r"\b(?:sk-|sk_live_|pk_live_|rk_live_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|xapp-|npm_|hf_|AIza|AKIA|ASIA"
@@ -1443,8 +1446,9 @@ def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
     rules += [(rf"(?i)(?<![\w-]){re.escape(name)}(?:\.[\w-]+)*(?![\w-])", box)
               for name in sorted(set(names) - {"", "local", "localhost", "t3os"}, key=len, reverse=True)]
     if user:
-        # systemd names a mount after its path: home-ann-.t3-userdata.mount. A - in the name is \x2d there.
-        rules.append((rf"(?i)(?<![\w-])home-{re.escape(user.replace('-', chr(92) + 'x2d'))}(?=[-.])", "home-USER"))
+        # systemd names a mount after its path: home-ann-.t3-userdata.mount
+        in_unit = re.escape(user.replace("-", r"\x2d"))
+        rules.append((rf"(?i)(?<![\w-])home-{in_unit}(?=[-.])", "home-USER"))
         rules.append(("(?i)" + word(user), "USER"))
 
     def random(match: "re.Match[str]") -> str:  # a key, a hash or an ID, not a long name
