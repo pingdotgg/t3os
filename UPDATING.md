@@ -14,10 +14,11 @@ release (NEW), and the commands that put both in a Git checkout.
   needs a restart. Run `t3os update told`, so that other sessions do not repeat it, and
   wait for the answer. If they say no, run `t3os update declined <version>` and stop.
 - **Look for an unfinished update.** In `/var/lib/t3os/history.jsonl`, that is each
-  `update-started` after the last `install` or `updated`. If an `update-stopped` follows,
-  its `why` says what is done and what is left. If not, ask the user if another agent
-  still works on it. Then continue it: a file that already matches NEW is done. Trust the
-  order of the history, not its times.
+  `update-started` after the last `install` or `updated`. If an `update-stopped` with the
+  same `target` follows, its `why` says what is done and what is left. If not, ask the user
+  if another agent still works on it. If so, wait until it is done, and start again here.
+  If not, continue it: a file that already matches NEW is done. Trust the order of the
+  history, not its times.
 - **Check the checkout.** The commit of the release tag must be NEW. If it is not, stop
   and tell the user. If it is, run `git checkout --no-overwrite-ignore --detach <NEW>` in the
   checkout. Until then, its files are those of the last update, or of `main` in a new clone.
