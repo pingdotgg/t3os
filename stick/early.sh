@@ -72,8 +72,25 @@ elif [ "$names" != "$target" ]; then
   several SEVERAL-DISKS "THIS PC HAS MORE THAN ONE INTERNAL DISK"
 fi
 
+# Without room in the firmware for a boot entry, GRUB stops the install, and by then the disk is
+# erased. So try to store one. When the variables are read-only, GRUB only warns, and the PC starts
+# from its copy in EFI/BOOT. Then the installer must not change other entries either.
+nvram=true vars=/sys/firmware/efi/efivars
+if mountpoint -q "$vars"; then
+  trial=$vars/t3os-5b0c1f6e-3d0f-4c39-9f0b-7a3c6e1d2f84
+  # The attributes and then 1000 bytes, more than an entry needs. Not dd: Ubuntu's cannot write here.
+  printf '\007\000\000\000%01000d' 0 >"$trial" || nvram=false
+  chattr -i "$trial" 2>/dev/null || true
+  rm -f "$trial" || nvram=false
+  if [ "$nvram" = false ]; then
+    echo "t3os: the firmware has no room for a boot entry. GRUB goes only into EFI/BOOT."
+    mount -o remount,ro "$vars" || stop NO-BOOT-ENTRY "THE PC CANNOT STORE A BOOT ENTRY" \
+      "Its firmware has no room for one." "Open the firmware setup of the PC, load the default settings, and try again."
+  fi
+fi
+
 echo "t3os: installing on $(describe "$target"). Other disks stay as they are."
-config=$(sed "s|@DISK@|/dev/$target|" /autoinstall.yaml)
+config=$(sed "s|@DISK@|/dev/$target|; s|update_nvram: true|update_nvram: $nvram|" /autoinstall.yaml)
 printf '%s\n' "$config" >/autoinstall.yaml
 describe "$target" >/run/t3os/disk || true
 draw step 2
