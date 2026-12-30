@@ -355,8 +355,14 @@ def screenshot():
     return [image, note] if note else image
 
 
+def check_cancelled(message: str) -> None:
+    if getattr(calling, "id", None) in cancelled:
+        raise RuntimeError(f"Stopped. {message}")
+
+
 def mouse(x: int, y: int, *args: str, wait_for: str = "") -> str:
     with input_lock:
+        check_cancelled("No mouse input was sent.")
         run("xdotool", "mousemove", str(x), str(y), *args)
         if wait_for:
             # Openbox can hold a button event back while the app already gets keys.
@@ -402,8 +408,7 @@ def type_keys(text: str) -> None:
     # In parts, because xdotool types all that it got, also after the person stopped the agent.
     # Each Return key is a part of its own, so a stop in the middle of a line does not run it.
     while text:
-        if getattr(calling, "id", None) in cancelled:
-            raise RuntimeError("Stopped. Only a part of the text was typed.")
+        check_cancelled("Only a part of the text was typed.")
         # It types about 140 characters per second. Leave room for a busy box.
         end = 1 if text[0] == "\r" else len(text[:100].split("\r")[0])
         run("xdotool", "type", "--delay", "12", "--", text[:end], timeout=33)
@@ -482,6 +487,7 @@ def key(keys: str) -> str:
     """Press keys. Use xdotool syntax. Examples: "Return", "ctrl+l", "alt+Tab".
     For keys in order, use "ctrl+a BackSpace"."""
     with input_lock:
+        check_cancelled("No keys were pressed.")
         run("xdotool", "key", "--", *without_alt(keys).split())
     return told()
 

@@ -219,6 +219,18 @@ class DesktopMcpTests(unittest.TestCase):
                 self.assertEqual((a.result(), b.result()), ("ok", "ok"))
                 self.assertEqual(sent, order)
 
+    def test_a_stopped_call_does_not_submit_a_form_after_waiting_for_input(self):
+        server = load_server()
+        server.calling.id = 7
+        for action, args in [(server.key, ("Return",)), (server.click, (10, 20))]:
+            server.cancelled.clear()
+            with self.subTest(action=action.__name__), mock.patch.object(server, "input_lock") as lock, \
+                    mock.patch.object(server, "run") as run:
+                lock.__enter__.side_effect = lambda: server.cancelled.add(7)
+                with self.assertRaisesRegex(RuntimeError, "Stopped"):
+                    action(*args)
+                run.assert_not_called()
+
     def test_a_stopped_agent_does_not_type_on(self):
         text = "Every letter, in order. " * 20
         for stop in (False, True):
