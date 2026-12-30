@@ -50,15 +50,11 @@ class FileTests(unittest.TestCase):
                         any(line.startswith(Path(u).name + ":") for u in units)]
                 self.assertEqual(ours, [])
 
-    @unittest.skipUnless(shutil.which("apt-config"), "needs apt")
-    def test_apt_keeps_changed_config_files_without_a_question(self):
-        """An agent has no terminal: a question from dpkg stops the update, and every install after it."""
-        with tempfile.NamedTemporaryFile("w", suffix=".conf") as conf:
-            conf.write(f'Dir::Etc::parts "{ROOT}/etc/apt/apt.conf.d";\n')
-            conf.flush()
-            dump = subprocess.run(["apt-config", "dump", "Dpkg::Options"], env={"PATH": "/usr/bin:/bin", "APT_CONFIG": conf.name},
-                                  capture_output=True, text=True, check=True).stdout
-        self.assertIn('"--force-confold"', dump)
+    def test_the_login_screen_leaves_the_file_of_ubuntu_alone(self):
+        """/etc/issue is a config file of base-files. When we change it, its next version stops apt with a question."""
+        ours = [path for path in [STICK / "late.sh", *ROOT.rglob("*")] if path.is_file() and
+                re.search(r"[>|] */etc/issue(?!\.d/)|sed -i.* /etc/issue(?!\.d/)", path.read_text(errors="ignore"))]
+        self.assertEqual(ours, [])
 
     def test_programs_are_executable_in_git(self):
         """late.sh sets the modes at the install, but an update takes them from Git (UPDATING.md)."""
