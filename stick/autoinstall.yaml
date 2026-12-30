@@ -26,7 +26,7 @@ storage:
     sizing-policy: scaled
     # early.sh fills this in. No disk has this name, so nothing is erased without it.
     match: {path: "@DISK@"}
-  # No swap file. Swap is a logical volume made at first boot.
+  # Not here. First boot makes the swap (storage.sh).
   swap: {size: 0}
 # build.sh fills in the @...@ values. First boot sets the real host name.
 identity:
