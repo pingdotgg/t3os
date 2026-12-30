@@ -19,75 +19,26 @@ _loader.exec_module(doctor)
 
 
 class UnlockTests(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.devices = Path(tmp.name, "abc", "devices")
-        self.devices.mkdir(parents=True)
-        patch = mock.patch.object(doctor, "BTRFS", Path(tmp.name))
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def check_unlock(self, home, scan, crypttab="", disks=("/dev/root",)):
-        box = mock.Mock(linux=True, home=Path("/home/user"))
-        replies = [(0, "ext4 /dev/root uuid1\n", ""), home, scan]
-        with mock.patch.object(doctor, "run", side_effect=replies) as run, \
-                mock.patch.object(doctor, "read", return_value=crypttab):
-            result = doctor.boot_unlock(box)
-        calls = [mock.call(["findmnt", "-vrno", "FSTYPE,SOURCE,UUID", "--target", path]) for path in ("/", "/home/user")]
-        if disks:
-            calls.append(mock.call(["lsblk", "-srno", "TYPE,NAME", *disks]))
-        self.assertEqual(run.call_args_list, calls)
-        return result
-
-    def test_an_encrypted_clone_with_the_same_uuid_is_not_a_boot_disk(self):
-        def run(cmd):
-            if cmd[0] == "findmnt":
-                if "SOURCES" in cmd[2]:
-                    return 0, "/dev/root\n/dev/mapper/backup\n", ""
-                return 0, "ext4 /dev/root uuid1\n", ""
-            if "/dev/mapper/backup" in cmd:
-                return 0, "part sda1\ncrypt backup\n", ""
-            self.assertEqual(cmd, ["lsblk", "-srno", "TYPE,NAME", "/dev/root"])
-            return 0, "part sda1\ndisk sda\n", ""
-
-        box = mock.Mock(linux=True, home=Path("/home/user"))
-        with mock.patch.object(doctor, "run", side_effect=run), mock.patch.object(doctor, "read", return_value=""):
-            self.assertEqual(doctor.boot_unlock(box)[0], doctor.OK)
-
-    def test_separate_encrypted_ext4_home_needs_a_tpm_entry(self):
-        home = (0, "ext4 /dev/mapper/home uuid2\n", "")
-        scan = (0, "part sda1\ncrypt home\npart sdb2\n", "")
-        disks = ("/dev/root", "/dev/mapper/home")
-        for entry, expected in (("", doctor.FAIL), ("home UUID=def none tpm2-device=auto", doctor.OK)):
-            with self.subTest(entry=entry):
-                self.assertEqual(self.check_unlock(home, scan, entry, disks)[0], expected)
-
-    def test_every_encrypted_member_needs_its_own_tpm_entry(self):
-        home = (0, "btrfs /dev/sdb1 abc\n", "")
-        for member in ("sdb1", "dm-1"):
-            (self.devices / member).touch()
-        disks = ("/dev/root", "/dev/dm-1", "/dev/sdb1")
-        scan = (0, "lvm vg-root\ncrypt system\npart sda1\npart sdb1\ncrypt data\npart sdc1\n", "")
-        system = "system UUID=abc none luks,tpm2-device=auto\n"
-        for entry, expected in (("backup UUID=def none tpm2-device=auto", doctor.FAIL),
-                                ("data UUID=def none luks # tpm2-device=auto", doctor.FAIL),
-                                ("  #data UUID=def none tpm2-device=auto", doctor.FAIL),
-                                ("data UUID=def /etc/keys/data#1.key tpm2-device=auto", doctor.OK)):
-            with self.subTest(entry=entry):
-                self.assertEqual(self.check_unlock(home, scan, system + entry, disks)[0], expected)
-
-    def test_unknown_btrfs_members_warn(self):
-        for source in ("btrfs /dev/sdb1", "btrfs /dev/sdb1 abc"):
-            self.assertEqual(self.check_unlock((0, source, ""), None, disks=())[0], doctor.WARN)
-
-    def test_failed_findmnt_and_incomplete_lsblk_warn(self):
-        self.assertEqual(self.check_unlock((1, "", ""), None, disks=()),
-                         (doctor.WARN, "cannot find the disks for root and home"))
-        for scan in ((1, "", ""), (32, "part sda1\n", ""), (0, "", ""), (0, "crypt\n", "")):
-            with self.subTest(scan=scan):
-                self.assertEqual(self.check_unlock((0, "ext4 /dev/root uuid1\n", ""), scan),
-                                 (doctor.WARN, "cannot check root and home for encryption"))
+    def test_only_a_disk_that_asks_at_boot_fails(self):
+        box = mock.Mock(linux=True, home=Path("/home/user"), fs=lambda path: ("btrfs", "/home"))
+        for crypttab, mounts, status in (
+                ("", "/media/user/backup\n", doctor.OK),  # a backup drive that somebody opened
+                ("", "\n/\n", doctor.FAIL),
+                ("", "/home\n", doctor.FAIL),
+                ("disk UUID=abc none luks", "/var\n", doctor.FAIL),
+                ("disk UUID=abc", "", doctor.FAIL),
+                ("disk UUID=abc none luks,noauto", "/mnt\n", doctor.OK),
+                ("disk UUID=abc - nofail", "/mnt\n", doctor.OK),
+                ("disk UUID=abc none nofail", "/home\n", doctor.FAIL),
+                ("disk UUID=abc /etc/keys/home#1.key luks", "/home\n", doctor.OK),
+                ("disk UUID=abc none luks,tpm2-device=auto", "/\n", doctor.OK),
+                ("other UUID=def none tpm2-device=auto\ndisk UUID=abc none luks", "/\n", doctor.FAIL),
+                ("# disk UUID=abc none tpm2-device=auto", "/\n", doctor.FAIL)):
+            def run(cmd):
+                return 0, mounts if "MOUNTPOINTS" in cmd else "disk sda\npart sda1\ncrypt disk\nlvm vg-root\n", ""
+            with self.subTest(crypttab=crypttab, mounts=mounts), mock.patch.object(doctor, "run", side_effect=run), \
+                    mock.patch.object(doctor, "read", return_value=crypttab):
+                self.assertEqual(doctor.boot_unlock(box)[0], status)
 
 
 class TimeTests(unittest.TestCase):

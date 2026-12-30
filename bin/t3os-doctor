@@ -66,7 +66,6 @@ LINUX_BUILD = ["strace", "perf"]
 # Commands an agent runs over plain `ssh host 'cmd'` with no login shell.
 PLAIN_TOOLS = ("git", "rg", "tmux", "node", "pnpm", "gh", "python3")
 MANIFEST = Path("/etc/t3os/AGENTS.md")
-BTRFS = Path("/sys/fs/btrfs")
 HISTORY = Path("/var/lib/t3os/history.jsonl")
 SPACES_SOCK = "/tmp/t3os-spaces/ctl.sock"
 AGENT_SHELL = "/usr/local/lib/t3os/agent-shell.sh"
@@ -250,37 +249,23 @@ def check(group: str, name: str, linux_only: bool = False):
 @check("boot", "unlock")
 def boot_unlock(box: Box) -> Result:
     if box.linux:
-        # Follow root and home through LVM. An open encrypted backup is unrelated.
-        disks = []
-        for path in ("/", str(box.home)):
-            # SOURCES can also list a backup with the same filesystem UUID.
-            rc, out, _ = run(["findmnt", "-vrno", "FSTYPE,SOURCE,UUID", "--target", path])
-            mount = out.split()
-            if rc != 0 or len(mount) < 2:
-                return WARN, "cannot find the disks for root and home"
-            if mount[0] == "btrfs":
-                members = sorted((BTRFS / mount[2] / "devices").glob("*")) if len(mount) == 3 else []
-                if not members:
-                    return WARN, "cannot find the Btrfs devices for root and home"
-                disks.extend("/dev/" + member.name for member in members)
-            else:
-                disks.append(mount[1])
-        rc, out, _ = run(["lsblk", "-srno", "TYPE,NAME", *dict.fromkeys(disks)])
-        rows = [line.split() for line in out.splitlines()]
-        if rc != 0 or not rows or any(len(row) != 2 for row in rows):
-            return WARN, "cannot check root and home for encryption"
-        encrypted = {name for kind, name in rows if kind == "crypt"}
-        if not encrypted:
-            return OK, "root and home are not encrypted"
-        for line in read("/etc/crypttab").splitlines():
-            if line.lstrip().startswith("#"):
+        rows = map(str.split, run(["lsblk", "-nro", "TYPE,NAME"])[1].splitlines())
+        opened = [row[1] for row in rows if row[:1] == ["crypt"]]
+        if not opened:
+            return OK, "no disk encryption"
+        lines = map(str.split, read("/etc/crypttab").splitlines())
+        at_boot = {line[0]: line[2:] + ["", ""] for line in lines if line and not line[0].startswith("#")}
+        needed = {"/", box.fs(str(box.home))[1]}
+        for name in opened:
+            key, options = at_boot.get(name, ["", ""])[:2]
+            if key not in ("", "none", "-") or "tpm2-device=" in options:
                 continue
-            fields = line.split()
-            if len(fields) >= 4 and any(opt.startswith("tpm2-device=") for opt in fields[3].split(",")):
-                encrypted.discard(fields[0])
-        if not encrypted:
-            return OK, "encrypted, TPM unlock"
-        return FAIL, "encrypted disk asks for a passphrase at every boot"
+            # Boot does not wait for a backup drive that somebody opened, unless this PC runs from it.
+            waits = name in at_boot and not {"noauto", "nofail"} & set(options.split(","))
+            mounts = run(["lsblk", "-no", "MOUNTPOINTS", f"/dev/mapper/{name}"])[1].splitlines()
+            if waits or needed & {mount.strip() for mount in mounts}:
+                return FAIL, "encrypted disk asks for a passphrase at every boot"
+        return OK, "encrypted, and no disk asks for a passphrase at boot"
     if "FileVault is On" in run(["fdesetup", "status"])[1]:
         return FAIL, "FileVault is on: after any reboot, SSH stays locked until someone logs in at the screen"
     return OK, "FileVault off"
