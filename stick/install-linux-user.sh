@@ -28,20 +28,14 @@ trap 'rm -rf "$TMP"' EXIT
 # avoiding the unauthenticated api.github.com rate limit. Without a tag it fails,
 # so that the caller does not ask for a file with an empty version.
 latest_tag() {
-  local answer http problem status=0
-  answer="$(curl -fsSI -o /dev/null -w '%{http_code} %{redirect_url}' "https://github.com/$1/releases/latest")" || status=$?
-  if (( status == 0 )) && [[ "$answer" =~ ^3[0-9][0-9]\ https://github\.com/[^/]+/[^/]+/releases/tag/([^/?#[:space:]]+)$ ]]; then
+  local url
+  if url="$(curl -fsSI -o /dev/null -w '%{redirect_url}' "https://github.com/$1/releases/latest")" &&
+    [[ "$url" =~ ^https://github\.com/[^/]+/[^/]+/releases/tag/([^/?#]+)$ ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
-    return
+  else
+    warn "no release tag for $1. Check https://github.com/$1/releases"
+    return 1
   fi
-  http="${answer%% *}"
-  problem="curl status $status"
-  (( status )) || problem="no release tag in the answer"
-  [[ "$http" != [1-9]* ]] || problem+=", HTTP $http"
-  # Only these say something about the project. Other errors can come from the network.
-  if (( status == 0 )) || [[ "$http" == 404 ]]; then problem+=". Check https://github.com/$1/releases"; fi
-  warn "could not resolve latest tag for $1: $problem"
-  return 1
 }
 
 # install_tarball <name> <url> <path-inside-archive>
