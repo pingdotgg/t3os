@@ -276,6 +276,7 @@ class DesktopMcpTests(unittest.TestCase):
             server.type_text("\u00e9" * 101)
         self.assertEqual(steps[-3:], ["xdotool", server.KEYS_WAIT, "xmodmap"])
 
+    @unittest.skipUnless(sys.platform == "linux", "needs /proc")
     def test_a_text_never_goes_on_on_a_new_screen(self):
         # The new screen can have the same number. An "é" also changes the keyboard map.
         for text in ("x" * 101 + "\n", "ls\n", "é" * 101 + "\n"):
