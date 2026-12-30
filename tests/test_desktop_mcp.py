@@ -312,7 +312,7 @@ class DesktopMcpTests(unittest.TestCase):
         for tool, args in (("key", ("Return",)), ("click", (10, 20)), ("type_text", ("é",))):
             with self.subTest(tool=tool):
                 server = load_server()
-                server.SHARED_DISPLAY, server.calling.id = ":99", 7
+                server.SHARED_DISPLAY, server.KEYS_WAIT, server.calling.id = None, 0, 7
                 server.cancelled.add(7)
                 with mock.patch.object(server, "run", return_value=b"keycode   8 =\n") as run:
                     with self.assertRaisesRegex(RuntimeError, "Stopped"):

@@ -463,6 +463,7 @@ def type_text(text: str) -> str:
     # xdotool types "\n" as Linefeed, which GTK ignores, and "\r" as Return.
     text = text.replace("\r\n", "\n").replace("\n", "\r")
     with input_lock:
+        check_stop("No text was typed.")
         # The text goes to xdotool in parts. When the screen dies, display() makes a new one,
         # and the rest must not go there. So this has the connection of the first part.
         calling.typing = None
