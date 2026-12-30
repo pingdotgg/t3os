@@ -1421,9 +1421,10 @@ def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
     def forms(text: str) -> List[str]:
         """The text, and how wpa_supplicant and iw print it: é is \\xc3\\xa9 there."""
         def ascii_only(value: str) -> str:
-            return "".join(c if c.isascii() else "".join(r"\x%02x" % byte for byte in c.encode()) for c in value)
+            return "".join(c if " " <= c <= "~" else "".join(r"\x%02x" % byte for byte in c.encode()) for c in value)
 
-        return [text, ascii_only(text.replace("\\", r"\\").replace('"', r'\"')), ascii_only(text.replace("\\", r"\x5c"))]
+        return [text, ascii_only(text.replace("\\", r"\\").replace('"', r'\"')),
+                re.sub("^ | $", r"\\x20", ascii_only(text.replace("\\", r"\x5c")))]
 
     # The longest first everywhere, or a short text that is part of a longer one leaves the rest of it.
     private = {form for text in private if text != user for form in forms(text) if len(form.encode()) > 2}
@@ -1438,8 +1439,8 @@ def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
               (_HEX_AND_COLONS, mask_ipv6),
               (r"\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b", "MAC"),
               (r"\b(en|wl|ww)x[0-9a-f]{12}\b", r"\1xMAC")]  # names that systemd makes from the MAC
-    # The name of a project is private too.
-    rules.append((rf"(~/(?:{'|'.join(CODE_ROOTS)}|\.t3/(?:worktrees|projects|scratch)))/[^\s'\",;:)]+", r"\1/[redacted]"))
+    # The name of a project is private too. The folder before it is hidden already when a Wi-Fi has the same name.
+    rules.append((rf"(~/(?:{'|'.join(CODE_ROOTS)}|\[redacted\]|\.t3/(?:worktrees|projects|scratch)))/[^\s'\",;:)]+", r"\1/[redacted]"))
     # Claude Code names a folder after the whole path of a project: /tmp/claude-1000/-home-ann-Code-shop
     rules.append((r"(?<![\w-])(-(?:home|Users)-)[\w-]+", r"\1[redacted]"))
     # With the domain behind it: a log can have the full name when the PC knows only the short one.
