@@ -221,6 +221,17 @@ def open_start(entries: List[dict]) -> Optional[dict]:
     return start
 
 
+def unfinished(entries: List[dict]) -> List[dict]:
+    """The starts since the last update that finished. The PC can still have files from each of them."""
+    starts: List[dict] = []
+    for entry in entries:
+        if entry.get("kind") in ("install", "updated"):
+            starts = []
+        elif entry.get("kind") == "update-started":
+            starts.append(entry)
+    return starts
+
+
 def first_line(path: str, pattern: str = "(.*)") -> str:
     try:
         match = re.search(pattern, Path(path).read_text(errors="replace"), re.M)
@@ -642,8 +653,11 @@ def show_update(entries: List[dict]) -> None:
     now, newest = (entries[-1] if entries else {}), newest_release()
     start = open_start(entries)
     print(f"{test_note()}This PC runs {label(now)}. {compare(now, newest).replace('See what changed: t3os update', '').strip()}")
-    if start:
-        print(f"UNFINISHED UPDATE to {label(start.get('target') or {})}, started {start.get('time')} by {start.get('by')}.")
+    tried = unfinished(entries)
+    for entry in tried:
+        print(f"UNFINISHED UPDATE to {label(entry.get('target') or {})}, started {entry.get('time')} by {entry.get('by')}.")
+    if tried:  # without the reason of a stop: it can have private text, and people post this output
+        print(f"Files from it can be on this PC. The end of {HISTORY} says what was done.")
     if newest and ((newest.commit == now.get("commit") and not start)
                    or number(newest.version) < number(now.get("version"))):
         # A release can have been withdrawn even when there is nothing to install.

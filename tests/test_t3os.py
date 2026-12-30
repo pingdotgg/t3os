@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -477,6 +478,22 @@ class UpdateTests(CommandTests):
         self.assertEqual(self.run_command("update", "stopped")[0], 1)
         self.assertEqual(self.run_command("update", "stopped", "half done")[0], 0)
         self.assertEqual((self.lines()[-1]["version"], self.lines()[-1]["why"]), ("0.0.1", "half done"))
+
+    def test_update_names_each_update_that_did_not_finish(self):
+        self.publish(NEW)
+        self.run_command("update", "start")
+        self.run_command("update", "stopped", "private notes")
+        self.publish(NEXT)
+        self.run_command("update", "declined", NEXT.version)
+        for tried in ([NEW.version], [NEW.version, NEXT.version]):
+            _, out = self.run_command("update")
+            self.assertEqual(re.findall(r"^UNFINISHED UPDATE to (\S+) ", out, re.M), tried)
+            self.assertIn(str(self.history), out)
+            self.assertNotIn("private notes", out)
+            self.assertIn(f"OLD={OLD.commit}", out)
+            self.run_command("update", "start")
+        self.run_command("update", "done", stdin='{"applied": []}')
+        self.assertNotIn("UNFINISHED", self.run_command("update")[1])
 
     def notice(self, days=0):
         with mock.patch.object(t3os.time, "time", return_value=time.time() + days * 86400 + 1):
