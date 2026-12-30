@@ -123,8 +123,9 @@ Ultra) and two servers run versions from before 0.0.1.
 - **The firewall trusts your own network.** People in the same office or house can open a
   server that an agent starts. [Open a port or turn it off](docs/security.md#the-firewall)
 - **No disk encryption.** Whoever takes the PC can read the logins on it.
-- **One disk.** The installer picks the largest internal SSD. It never picks a USB drive.
-  Disconnect all other disks. ERASE does not start while there is more than one. Before
+- **One disk.** The installer picks the largest internal SSD of 60 GB or more, or else
+  the largest internal disk. It never picks a USB drive. Disconnect all other disks.
+  ERASE does not start while there is more than one. Before
   you connect an old one again, read
   [this catch](#the-pc-does-not-start-with-a-disk-from-an-older-ubuntu).
 - **Wi-Fi needs a normal password.** Networks with a login page do not work.
