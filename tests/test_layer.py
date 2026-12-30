@@ -290,6 +290,7 @@ class LayerTests(unittest.TestCase):
             return key.read_text(), source.exists()
         self.assertEqual(add("first key", 0), ("first key", True))
         self.assertEqual(add("half", 18), ("first key", True))
+        self.assertEqual(add("", 0), ("first key", True))
         self.assertEqual(add("second key", 0), ("second key", True))
 
 
