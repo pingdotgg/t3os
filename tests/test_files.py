@@ -62,7 +62,7 @@ class FileTests(unittest.TestCase):
         for unit in ("display", "wm", "panel", "spaced"):
             text = (ROOT / f"etc/systemd/user/t3os-{unit}.service").read_text()
             [script] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)
-            for owner, runs in ((f"T3OS_USER={me}\n", True), ("T3OS_USER=root\n", me == "root"),
+            for owner, runs in ((f"T3OS_USER={me}\n", True), ("T3OS_USER=nobody\n", me == "nobody"),
                                 ("T3OS_USER=no-such-user\n", True), (None, True)):  # a renamed account, an old server
                 with self.subTest(unit=unit, owner=owner), tempfile.TemporaryDirectory() as tmp:
                     if owner:
@@ -76,6 +76,16 @@ class FileTests(unittest.TestCase):
         for folder in ("usr/local/bin", "usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
             for path in (ROOT / folder).iterdir():
                 self.assertTrue(path.stat().st_mode & 0o100, path)
+
+    @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
+    def test_the_folder_of_the_screens_goes_only_at_a_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp, "tmp/t3os-spaces/by-key")
+            folder.mkdir(parents=True)
+            for boot, stays in (([], True), (["--boot"], False)):
+                subprocess.run(["systemd-tmpfiles", f"--root={tmp}", "--create", "--remove", *boot,
+                                ROOT / "etc/tmpfiles.d/t3os-spaces.conf"], check=True)
+                self.assertEqual(folder.exists(), stays)
 
     @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
     def test_ssh_from_ghostty_and_kitty_finds_the_terminal(self):
