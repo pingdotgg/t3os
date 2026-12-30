@@ -255,15 +255,17 @@ def boot_unlock(box: Box) -> Result:
             return OK, "no disk encryption"
         lines = map(str.split, read("/etc/crypttab").splitlines())
         at_boot = {line[0]: line[2:] + ["", ""] for line in lines if line and not line[0].startswith("#")}
-        needed = {"/", box.fs(str(box.home))[1]}
+        # Boot also waits for each mount in fstab, whatever crypttab says about its disk.
+        mounts = [line for line in map(str.split, read("/etc/fstab").splitlines()) if len(line) > 3 and line[0][0] != "#"]
+        needed = {"/", box.fs(str(box.home))[1]} | {line[1] for line in mounts if not {"noauto", "nofail"} & set(line[3].split(","))}
         for name in opened:
             key, options = at_boot.get(name, ["", ""])[:2]
             if key not in ("", "none", "-") or "tpm2-device=" in options:
                 continue
             # Boot does not wait for a backup drive that somebody opened, unless this PC runs from it.
             waits = name in at_boot and not {"noauto", "nofail"} & set(options.split(","))
-            mounts = run(["lsblk", "-no", "MOUNTPOINTS", f"/dev/mapper/{name}"])[1].splitlines()
-            if waits or needed & {mount.strip() for mount in mounts}:
+            mounted = run(["lsblk", "-no", "MOUNTPOINTS", f"/dev/mapper/{name}"])[1].splitlines()
+            if waits or needed & {mount.strip() for mount in mounted}:
                 return FAIL, "encrypted disk asks for a passphrase at every boot"
         return OK, "encrypted, and no disk asks for a passphrase at boot"
     if "FileVault is On" in run(["fdesetup", "status"])[1]:

@@ -30,14 +30,17 @@ class UnlockTests(unittest.TestCase):
                 ("disk UUID=abc none luks,noauto", "/mnt\n", doctor.OK),
                 ("disk UUID=abc - nofail", "/mnt\n", doctor.OK),
                 ("disk UUID=abc none nofail", "/home\n", doctor.FAIL),
+                ("disk UUID=abc none noauto", "/srv\n", doctor.FAIL),  # fstab needs it
                 ("disk UUID=abc /etc/keys/home#1.key luks", "/home\n", doctor.OK),
                 ("disk UUID=abc none luks,tpm2-device=auto", "/\n", doctor.OK),
                 ("other UUID=def none tpm2-device=auto\ndisk UUID=abc none luks", "/\n", doctor.FAIL),
                 ("# disk UUID=abc none tpm2-device=auto", "/\n", doctor.FAIL)):
             def run(cmd):
                 return 0, mounts if "MOUNTPOINTS" in cmd else "disk sda\npart sda1\ncrypt disk\nlvm vg-root\n", ""
+            files = {"/etc/crypttab": crypttab, "/etc/fstab": "# /dev/x /mnt ext4 defaults 0 2\n/dev/mapper/disk /srv ext4 defaults 0 2\n"
+                                                              "/dev/mapper/disk /mnt ext4 noauto 0 2\n"}
             with self.subTest(crypttab=crypttab, mounts=mounts), mock.patch.object(doctor, "run", side_effect=run), \
-                    mock.patch.object(doctor, "read", return_value=crypttab):
+                    mock.patch.object(doctor, "read", side_effect=files.get):
                 self.assertEqual(doctor.boot_unlock(box)[0], status)
 
 
