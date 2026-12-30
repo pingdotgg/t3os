@@ -608,6 +608,24 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(clean("sk-" + "a1b2c3d4e5f6"), "[redacted]")
         self.assertEqual(clean("'/home/octocat/Code/secret/a.py' and ~/.t3/worktrees/secret/x, ~/.t3/userdata"),
                          "'~/Code/[redacted]' and ~/.t3/worktrees/[redacted], ~/.t3/userdata")
+        self.assertEqual(clean("/home/octocat/.t3/projects/shop/a.ts:3 ~/.t3/scratch/2026-12-30-my-tax-1a/x.py ~/.t3/runtime/a.log"),
+                         "~/.t3/projects/[redacted]:3 ~/.t3/scratch/[redacted] ~/.t3/runtime/a.log")
+
+    def test_mask_hides_the_user_in_the_name_of_a_mount(self):
+        for user, unit in (("octocat", "octocat"), ("ann-smith", r"ann\x2dsmith"), ("ann_s", "ann_s")):
+            clean = doctor.masker("box", {"attic"}, user)
+            self.assertEqual(clean(f"home-{unit}-.t3-userdata.mount: failed, home-{unit}.mount/start"),
+                             "home-USER-.t3-userdata.mount: failed, home-USER.mount/start")
+        plain = "home.mount var-lib-t3.mount home-octocats-x.mount the user-home-page"
+        self.assertEqual(doctor.masker("box", {"attic"}, "octocat")(plain), plain)
+
+    def test_mask_hides_a_name_that_a_wifi_tool_escaped(self):
+        clean = doctor.masker("box", {"attic"}, "octocat", ["Sam’s iPhone", 'Zoë "5G" \\o/ 🎉'])
+        for text in ("Sam’s iPhone", r"Sam\xe2\x80\x99s iPhone", 'Zoë "5G" \\o/ 🎉',
+                     r"Zo\xc3\xab \"5G\" \\o/ \xf0\x9f\x8e\x89", r'Zo\xc3\xab "5G" \x5co/ \xf0\x9f\x8e\x89'):
+            self.assertEqual(clean(f"ssid={text}\nSSID: '{text}' ok"), "ssid=[redacted]\nSSID: '[redacted]' ok")
+        plain = r"Sam\xe2\x80\x99s phone"
+        self.assertEqual(clean(plain), plain)
 
     def test_mask_hides_the_folder_names_of_claude_code(self):
         clean = doctor.masker("box", {"attic"}, "octocat")
