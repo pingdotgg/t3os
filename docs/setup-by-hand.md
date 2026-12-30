@@ -212,8 +212,10 @@ Run the check for each agent you signed in to in step 6.
 [Known catches](../README.md#the-doctor-prints-warnings-on-a-healthy-pc) explains the
 warnings that are normal.
 Now write over the USB drive, or keep it in a safe place. It holds the keys of
-your PC. The same secrets are on your computer, in `~/.config/t3os/secrets` and
-`~/t3os/stick/.cache`. Delete these two folders if you do not plan another PC.
+your PC. The same secrets are on your computer, in the folders
+`~/.config/t3os/secrets` and `~/t3os/stick/.cache`, and in the file
+`~/.config/t3os/ssh_host_ed25519_key`. Delete these two folders and this file if you do
+not plan another PC.
 
 ## Try it in a virtual machine
 
