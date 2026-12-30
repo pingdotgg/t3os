@@ -291,6 +291,26 @@ class FeedbackTests(CommandTests):
         self.assertEqual((code, len(self.server.posted)), (1, 1), out)
         self.assertEqual(self.draft()[0], 1, "the same report again")
 
+    def test_a_slow_doctor_keeps_the_report_another_agent_showed_or_sent(self):
+        def slow_checks():
+            # Another agent finishes the same draft while the first waits for the doctor.
+            with mock.patch.object(t3os, "failed_checks", return_value=["screen.browser"]):
+                _, shown, [name] = self.draft()
+            self.assertIn("Failed checks: screen.browser", shown)
+            if sent:
+                self.assertEqual(self.run_command("feedback", "send", name, "--shown")[0], 0)
+            return ["boot.kernel"]
+
+        for sent in (False, True):
+            with self.subTest(sent=sent), mock.patch.object(t3os, "failed_checks", slow_checks):
+                code, out, [name] = self.draft()
+                self.assertEqual(code, int(sent), out)
+                if sent:
+                    self.assertEqual(self.run_command("feedback", "send", name, "--shown")[0], 1)
+                else:
+                    self.assertEqual(self.run_command("feedback", "drop", name)[0], 0)
+                    self.assertIn("Failed checks: screen.browser", out)
+
     def test_a_failed_send_keeps_the_draft_and_gives_the_link(self):
         _, _, [name] = self.draft()
         real = t3os.datetime

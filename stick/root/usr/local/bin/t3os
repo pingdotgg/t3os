@@ -386,15 +386,18 @@ def read_drafts() -> List[dict]:
 
 
 def save(draft: dict) -> None:
-    DRAFTS.mkdir(parents=True, exist_ok=True)
     path = DRAFTS / f"{draft['id']}.json"
     part = path.with_suffix(".part")
     part.write_text(json.dumps({k: v for k, v in draft.items() if k != "id"}, indent=2) + "\n")
     part.replace(path)
 
 
+def saved_draft(name: str) -> Optional[dict]:
+    return next((d for d in read_drafts() if d["id"] == name), None)
+
+
 def find_draft(name: str) -> dict:
-    draft = next((d for d in read_drafts() if d["id"] == name), None)
+    draft = saved_draft(name)
     if not draft:
         raise Stop(f"There is no draft '{name}'. See: t3os feedback list")
     return draft
@@ -494,11 +497,19 @@ def draft_report(args: argparse.Namespace) -> None:
         "hardware": hardware(), "kernel": os.uname().release}
     # The same report gets the same ID, so a loop makes one draft.
     name = hashlib.sha256(json.dumps(report).encode()).hexdigest()[:6]
-    known = next((d for d in read_drafts() if d["id"] == name), None)
-    if known and known.get("sent"):
-        raise Stop(f"This exact report was sent on {known['sent']}. Do not send it again.")
-    draft = known or {"id": name, "report": {**report, "failedChecks": failed_checks()}}
-    save(draft)
+    draft = saved_draft(name)
+    if not draft:
+        checks = failed_checks()
+        # Another agent may have shown or sent this report while the doctor ran.
+        DRAFTS.mkdir(parents=True, exist_ok=True)
+        with (DRAFTS / "draft.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            draft = saved_draft(name)
+            if not draft:
+                draft = {"id": name, "report": {**report, "failedChecks": checks}}
+                save(draft)
+    if draft.get("sent"):
+        raise Stop(f"This exact report was sent on {draft['sent']}. Do not send it again.")
     print(f"""{test_note()}Draft {name} is saved on this PC. Nothing was sent. "~", USER, box, IP and [redacted] replace private text.
 If something private is left, or it is wrong: t3os feedback drop {name}, and write it again.
 
