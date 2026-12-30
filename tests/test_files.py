@@ -51,6 +51,24 @@ class FileTests(unittest.TestCase):
                         any(line.startswith(Path(u).name + ":") for u in units)]
                 self.assertEqual(ours, [])
 
+    def test_only_a_vm_turns_off_with_the_power_key(self):
+        """A host stops a VM with this key (#96). On a PC, a short press must do nothing."""
+        name, folder = "t3os-vm-power-key.service", "/run/systemd/logind.conf.d"
+        unit = (ROOT / "etc/systemd/system" / name).read_text()
+        self.assertRegex(unit, r"(?m)^ConditionVirtualization=vm$")
+        self.assertRegex(unit, r"(?m)^Before=systemd-logind\.service$")
+        self.assertRegex((STICK / "late.sh").read_text(), rf"systemctl enable (?:[^\n]*\\\n)*[^\n]*{re.escape(name)}")
+        [script] = re.findall(r"^ExecStart=/bin/sh -c '(.*)'$", unit, flags=re.M)
+        self.assertIn(folder, script)
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["sh", "-c", script.replace(folder, f"{tmp}/run")], check=True)
+            [vm] = Path(tmp, "run").iterdir()
+            self.assertEqual(vm.read_text(), "[Login]\nHandlePowerKey=poweroff\n")
+        [base] = (ROOT / "etc/systemd/logind.conf.d").iterdir()
+        [value] = re.findall(r"^ExecCondition=/usr/bin/grep -qx (\S+) \S+/" + base.name + "$", unit, flags=re.M)
+        self.assertIn(value, base.read_text().splitlines())  # a changed value stays
+        self.assertLess(base.name, vm.name)  # logind sorts by name, in /etc and /run together. The last one wins.
+
     def test_the_login_screen_leaves_the_file_of_ubuntu_alone(self):
         """/etc/issue is a config file of base-files. When we change it, its next version stops apt with a question."""
         ours = [path for path in [STICK / "late.sh", *ROOT.rglob("*")] if path.is_file() and

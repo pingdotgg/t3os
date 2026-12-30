@@ -1,0 +1,18 @@
+# Proxmox, Incus and others stop a VM with its virtual power button. 90-t3os.conf ignores that
+# button, so the host waits for minutes and then cuts the VM off. In a VM, the button turns
+# it off. A PC skips this service, so its button still does nothing.
+[Unit]
+Description=Let the host of a VM turn it off with the virtual power button
+ConditionVirtualization=vm
+Before=systemd-logind.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Not when somebody chose another value in that file.
+ExecCondition=/usr/bin/grep -qx HandlePowerKey=ignore /etc/systemd/logind.conf.d/90-t3os.conf
+# 91 comes after 90-t3os.conf, and before a file such as 99-local.conf that somebody adds.
+ExecStart=/bin/sh -c 'mkdir -p /run/systemd/logind.conf.d && { echo "[Login]"; echo HandlePowerKey=poweroff; } >/run/systemd/logind.conf.d/91-t3os-vm.conf'
+
+[Install]
+WantedBy=multi-user.target
