@@ -47,7 +47,7 @@ from stat import S_ISDIR, S_ISSOCK
 DIR = "/tmp/t3os-spaces"
 SOCK = f"{DIR}/ctl.sock"
 BY_KEY = f"{DIR}/by-key"
-AGENTS = {"claude", "codex"}  # never stopped by a sweep
+AGENTS = {"claude", "codex", "opencode"}  # never stopped by a sweep
 TMUX = "tmux: server"  # not stopped either, because all sessions of this user are in it
 MAIN_PORT = 5999  # the main screen, :99
 HOME = os.path.expanduser("~")
