@@ -702,8 +702,11 @@ class SpaceDaemonTests(unittest.TestCase):
         spaces.create("Claude")
         run = self.mocks["subprocess"].run
         refused = subprocess.CalledProcessError(1, ["tailscale", "status"], stderr="box.example.ts.net")
+        denied = subprocess.CalledProcessError(1, ["tailscale", "serve"], stderr="box: Access denied: serve config denied")
         for result, reason in ((refused, "CalledProcessError tailscale status"),
-                               (subprocess.TimeoutExpired(["tailscale"], 5), "TimeoutExpired tailscale"),
+                               (denied, "CalledProcessError tailscale serve "
+                                        "(access denied. Run this once: sudo tailscale set --operator=$USER)"),
+                               (subprocess.TimeoutExpired(["tailscale"], 5, stderr=b"box"), "TimeoutExpired tailscale"),
                                (UnicodeDecodeError("utf-8", b"box\xff", 3, 4, ""), "UnicodeDecodeError"),
                                ("null", "TypeError"), ("{}", "KeyError"), ("box", "JSONDecodeError"),
                                (FileNotFoundError("tailscale"), None)):
