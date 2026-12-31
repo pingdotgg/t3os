@@ -252,6 +252,15 @@ class LayerTests(unittest.TestCase):
             with self.subTest(zone=zone):
                 self.assertIn("there is no time zone", self.build(**layer, T3OS_TIMEZONE=zone).stderr)
 
+    def test_a_login_name_reserved_by_ubuntu_stops_the_build(self):
+        layer = str(self.tmp / "id.pub")
+        for user in ("admin", "lp", "shadow", "www-data", "alias", "sgx"):
+            with self.subTest(user=user):
+                result = self.build(T3OS_LAYER=layer, T3OS_USER=user)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"Ubuntu reserves the user name '{user}'", result.stderr)
+        self.assertEqual(self.build(T3OS_LAYER=layer, T3OS_USER="shadow-1").returncode, 0)
+
     def test_a_login_name_that_yaml_reads_as_another_type_stays_a_string(self):
         for user in ("tester", "null", "true", "no", "y"):
             with self.subTest(user=user):
