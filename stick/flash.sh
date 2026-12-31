@@ -81,6 +81,7 @@ identity() {
 }
 
 if [[ $(uname -s) == Darwin ]]; then
+  PATH=/usr/bin:/bin:/usr/sbin:/sbin # the GNU stat and dd of Homebrew take other options
   [[ $disk =~ ^disk[0-9]+$ ]] || fail "give a whole disk like disk14"
   info=$(diskutil info "$disk")
   grep -Eq 'Device Location: +External' <<<"$info" || fail "$disk is not external"
