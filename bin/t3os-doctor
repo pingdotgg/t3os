@@ -1437,7 +1437,9 @@ def masker(box: str, names, user: str, private=()) -> Callable[[str], str]:
          r"|tskey-)[\w-]{8,}", "[redacted]"),
         (r"\beyJ[\w-]+\.[\w-]+\.[\w-]+", "[redacted]")]
     rules += [(r"[\w.-]+\.ts\.net", box + ".TAILNET"),
-              (r"[\w.+-]+@[\w.-]+", f"USER@{box}"), (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "IP"),
+              (r"[\w.+-]+@[\w.-]+", f"USER@{box}"),
+              (r"[\w.+-]+@(?=[^\w.-]|$)", "USER@"),  # Tailscale cuts a login after the @: olivia.catson@
+              (r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "IP"),
               (_HEX_AND_COLONS, mask_ipv6),
               (r"\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b", "MAC"),
               (r"\b(en|wl|ww)x[0-9a-f]{12}\b", r"\1xMAC")]  # names that systemd makes from the MAC

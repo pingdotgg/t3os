@@ -577,6 +577,23 @@ class ParserTests(unittest.TestCase):
                              "checks": {}}, 2)["error"]
         self.assertEqual(error, "USER@box2: Permission denied (publickey).")
 
+    def test_mask_hides_a_login_that_tailscale_cuts_at_the_at(self):
+        clean = doctor.masker("box", {"attic"}, "octocat")
+        self.assertEqual(clean("192.0.2.20  attic   olivia.catson@  linux  -  \n"
+                               "192.0.2.21  laptop  olivia.catson@  linux  -  \n"
+                               "Login: olivia.catson@example.com"),
+                         "IP  box   USER@  linux  -  \n"
+                         "IP  laptop  USER@  linux  -  \n"
+                         "Login: USER@box")
+        self.assertEqual(clean("octocat@\tolivia.catson@, olivia.catson@)"), "USER@\tUSER@, USER@)")
+        plain = "@friend foo @ bar"
+        self.assertEqual(clean(plain), plain)
+        status = "192.0.2.20  attic   olivia.catson@  linux  -  \nLogin: olivia.catson@example.com"
+        host = {"name": "octocat@attic", "hostname": "attic", "user": "octocat", "os": "Linux",
+                "checks": {"boot.tailscale": {"status": "OK", "detail": status}}}
+        self.assertEqual(doctor.mask(host, 1)["checks"]["boot.tailscale"]["detail"],
+                         "IP  box1   USER@  linux  -  \nLogin: USER@box1")
+
     def test_the_host_name_behind_an_ssh_alias_is_not_shared(self):
         for error, expected in (
                 ("ssh: Could not resolve hostname attic-pc.smithfamily.example: Name or service not known",

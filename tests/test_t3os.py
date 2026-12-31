@@ -341,6 +341,12 @@ class FeedbackTests(CommandTests):
             self.assertNotIn(private, both)
         self.assertIn("/etc/t3os/wifi.yaml", both)
 
+    @mock.patch.object(socket, "gethostname", lambda: "attic")
+    def test_a_tailscale_login_that_ends_at_the_at_is_masked(self):
+        _, _, _ = self.draft("192.0.2.20  attic   olivia.catson@  linux  -  \nLogin: olivia.catson@example.com")
+        report = t3os.read_drafts()[0]["report"]
+        self.assertEqual(report["actual"], "IP  box   USER@  linux  -\nLogin: USER@box")
+
     def test_a_wifi_name_with_a_special_space_is_masked(self):
         wifi = mock.Mock(stdout='"Sam’s\u00a0iPhone": {password: "x"}')
         with mock.patch.object(t3os.subprocess, "run", return_value=wifi):
