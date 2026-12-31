@@ -41,8 +41,11 @@ go back to. 73 of the 90 changes come from the community. Thank you!
   sudo dpkg --force-confold --configure -a
   sudo sh -c 'mkdir -p /etc/issue.d && if grep -q "^  t3os: " /etc/issue; then
     cp /etc/issue /etc/issue.d/t3os.issue && . /etc/os-release && printf "%s %s\n\n" "$PRETTY_NAME" "\\n \\l" >/etc/issue; fi'
+  [ -e /etc/issue.d/t3os.issue ] || sudo /usr/local/lib/t3os/console "ready: ssh $(id -un)@$(hostname)"
   sudo agetty --reload
   ```
+
+  The line with `console` is for a PC where Ubuntu already replaced the login screen
 - Restarts: nothing (reloads the console login screen only)
 - Check: `dpkg --verify base-files` prints no line with `/etc/issue`,
   `grep -c '^  t3os: ' /etc/issue.d/t3os.issue` prints `1`, and
@@ -119,7 +122,8 @@ go back to. 73 of the 90 changes come from the community. Thank you!
 
 **desktop-tools: Escape stops typing, clicks and keys stay in order, and more fixes**
 - Why: pressing Escape did not stop `type_text`, and waiting clicks or keys still ran after a
-  stop or after the screen was replaced; a click, drag or key during typing split text or
+  stop; when a screen died while an agent typed, the rest of the text could go to the new
+  screen; a click, drag or key during typing split text or
   triggered shortcuts; a drag past the left edge left the mouse button down; a killed server
   left spare keys taken so non-ASCII typing failed on a resumed screen; `screen_info` used
   the local host name instead of the Tailscale name and did not wait for a new forward; after
