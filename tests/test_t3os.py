@@ -392,6 +392,39 @@ class FeedbackTests(CommandTests):
         for value in full.values():
             self.assertIn(value, out)
 
+    def test_another_agent_cannot_drop_or_send_a_report_on_its_way(self):
+        curl, flock = t3os.curl, fcntl.flock
+        received, answer = threading.Event(), threading.Event()
+
+        def slow_reply(*args, **kwargs):
+            reply = curl(*args, **kwargs)
+            if not received.is_set():
+                received.set()
+                self.assertTrue(answer.wait(5))
+            return reply
+
+        def taking_turn(file, mode):
+            answer.set()  # the second command reached the lock
+            return flock(file, mode)
+
+        with concurrent.futures.ThreadPoolExecutor(1) as worker, contextlib.redirect_stdout(io.StringIO()):
+            for action in ("drop", "send"):
+                _, _, names = self.draft(action)
+                name = names[-1]
+                received.clear()
+                answer.clear()
+                args = t3os.parse(["feedback", "send", name, "--shown"])
+                with self.subTest(action=action), mock.patch.object(t3os, "curl", slow_reply):
+                    pending = worker.submit(t3os.feedback, args)
+                    self.assertTrue(received.wait(5))
+                    try:
+                        with mock.patch.object(fcntl, "flock", taking_turn), self.assertRaisesRegex(t3os.Stop, "already sent"):
+                            t3os.feedback(args if action == "send" else t3os.parse(["feedback", "drop", name]))
+                    finally:
+                        answer.set()
+                        pending.result()
+        self.assertEqual(len(self.server.posted), 2)
+
     def test_a_loop_cannot_flood(self):
         for n in range(t3os.MAX_SENT_PER_DAY + 1):
             self.draft(f"problem {n}")

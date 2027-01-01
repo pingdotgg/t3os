@@ -413,6 +413,8 @@ def find_draft(name: str) -> dict:
     draft = saved_draft(name)
     if not draft:
         raise Stop(f"There is no draft '{name}'. See: t3os feedback list")
+    if draft.get("sent"):
+        raise Stop(f"{name} was already sent on {draft['sent']}.")
     return draft
 
 
@@ -465,10 +467,8 @@ def feedback(args: argparse.Namespace) -> None:
         for draft in read_drafts():
             print(f"{'Sent ' + draft['sent'] if draft.get('sent') else 'NOT SENT'}\n{block(draft['id'], draft['report'])}\n")
         return
-    if args.action == "send":
+    if args.action == "send" and not args.shown:
         draft = find_draft(args.id)
-        if args.shown or draft.get("sent"):
-            return send(draft)
         # Test sessions often gave their user only a summary, and then took the yes as a yes to all of it.
         print(f"""NOT SENT YET. A send shares exactly this:
 
@@ -479,10 +479,16 @@ checks, before they said yes?
   No, a line is missing or shorter:  show them the whole block now, ask again, and wait for the answer.
   Yes, every line:                   t3os feedback send {args.id} --shown""")
         return
-    if args.action == "drop":
-        if find_draft(args.id).get("sent"):
-            raise Stop(f"{args.id} was already sent.")
-        (DRAFTS / f"{args.id}.json").unlink()
+    if args.action in ("send", "drop"):
+        # Until the reply is saved, another agent could send or delete the same report.
+        # Different reports share the daily limit too.
+        DRAFTS.mkdir(parents=True, exist_ok=True)
+        with (DRAFTS / "send.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            draft = find_draft(args.id)
+            if args.action == "send":
+                return send(draft)
+            (DRAFTS / f"{args.id}.json").unlink()
         print(f"Deleted draft {args.id}. Nothing was sent.")
         return
     draft_report(args)
@@ -551,8 +557,6 @@ def uuid7() -> str:
 def send(draft: dict) -> None:
     now = datetime.now(timezone.utc)
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    if draft.get("sent"):
-        raise Stop(f"{draft['id']} was already sent on {draft['sent']}.")
     today = [d for d in read_drafts() if d.get("sent") and
              (now - datetime.strptime(d["sent"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).days < 1]
     if len(today) >= MAX_SENT_PER_DAY:
