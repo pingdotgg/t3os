@@ -527,6 +527,7 @@ class DesktopTests(unittest.TestCase):
 ssh() {
     case "${!#}" in
         hostname) echo box ;;
+        */release\ *) ;;
         *t3os-space\ list*) bash -c "${!#}" ;;
         *) echo "started update"; return 1 ;;
     esac
@@ -544,9 +545,58 @@ tar() { :; }
         script = mocks + (STICK / "desktop.sh").read_text()
         for screens in ("fresh", "idle", "live", "unknown"):
             with self.subTest(screens=screens):
-                result = subprocess.run(["bash", "-c", script, "desktop", "box"],
+                result = subprocess.run(["bash", "-c", script, "desktop", "box"], cwd=STICK,
                                         env={"screens": screens}, text=True, capture_output=True)
                 self.assertEqual("started update" in result.stdout, screens in ("fresh", "idle"), result.stderr)
+
+    def test_an_older_folder_does_not_replace_the_files_of_a_newer_pc(self):
+        # Stop at the first change on the PC. The real release command reads the history there.
+        mocks = r"""
+ssh() {
+    case "${!#}" in
+        hostname) echo box ;;
+        */release\ *) [[ $history != offline ]] || return 255
+            command="${!#}"; bash -c "${command/\/usr\/local\/lib\/t3os\/release/$release $history}" ;;
+        *t3os-space\ list*) ;;
+        *) echo "started update"; return 1 ;;
+    esac
+}
+"""
+        def line(version, stage="alpha", modified=False):
+            return json.dumps({"kind": "updated", "version": version, "stage": stage, "commit": "a" * 40, "modified": modified}) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            stick, history = Path(tmp, "stick"), Path(tmp, "history.jsonl")
+            stick.mkdir()
+            shutil.copy(STICK / "desktop.sh", stick)
+            release = f"{shlex.quote(sys.executable)} {shlex.quote(str(STICK / 'root/usr/local/lib/t3os/release'))}"
+
+            def run(folder, record, **env):
+                Path(tmp, "VERSION").write_text(f"version={folder}\nstage=alpha\ncommit={'b' * 40}\n")
+                history.unlink() if history.exists() else None
+                if record is not None:
+                    history.write_text(record)
+                return subprocess.run(["bash", "-c", mocks + (stick / "desktop.sh").read_text(), "stick/desktop.sh", "box"],
+                                      cwd=tmp, text=True, capture_output=True,
+                                      env={"PATH": os.environ["PATH"], "release": release, "history": str(history), **env})
+
+            for folder, record, newer in (
+                    ("0.0.8", line("0.0.9"), "0.0.9"), ("0.0.9", line("0.0.10"), "0.0.10"), ("0.9.9", line("0.10.0"), "0.10.0"),
+                    ("0.9.9", line("1.0.0", stage=""), "1.0.0"), ("0.0.8", line("0.0.9", modified=True), "0.0.9"),
+                    ("0.0.8", line("0.0.8") + line("0.0.9") + '{"kind": "upd', "0.0.9"),  # a power cut left half a line
+                    ("0.0.9", line("0.0.9"), None), ("0.0.9", line("0.0.9", modified=True), None),
+                    ("0.0.10", line("0.0.9"), None), ("0.0.9", line("0.0.8", stage="beta"), None),
+                    ("0.0.8", line("0.0.9") + line("0.0.8"), None),  # the last line counts
+                    ("0.0.9", line(None, None, None), None), ("0.0.9", None, None)):  # from before 0.0.1
+                for force in ("", "1"):  # FORCE is only for live screens
+                    with self.subTest(folder=folder, record=record, force=force):
+                        result = run(folder, record, FORCE=force)
+                        self.assertEqual("started update" in result.stdout, newer is None, result.stderr)
+                        self.assertEqual(f"box runs t3os {newer}, but this folder has the older {folder}." in result.stderr,
+                                         newer is not None, result.stderr)
+                        self.assertEqual(result.returncode, 1)
+            result = run("0.0.9", None, history="offline")  # no answer is not a PC without a version
+            self.assertEqual((result.returncode, result.stdout), (255, ""), result.stderr)
 
     def test_the_main_screen_does_not_replace_a_forward_of_the_user(self):
         share = (STICK / "desktop.sh").read_text().split("restart t3os-wm t3os-panel t3os-spaced'\n", 1)[1] \

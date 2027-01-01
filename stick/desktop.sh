@@ -6,11 +6,22 @@
 #   stick/desktop.sh <ssh-host> [color]      e.g. desktop.sh t3os '#ffbf00'
 # The color is for the box name on the main screen (default white).
 # It restarts the user manager only when the GPU groups are missing.
+# It stops when the PC runs a newer release than this folder.
 set -euo pipefail
 host=${1:?usage: desktop.sh <ssh-host> [color]}
 here=$(cd "$(dirname "$0")" && pwd)
 r() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"; }
 name=$(r hostname)
+# An update runs on the PC and leaves this folder as it is. So this folder can be older, and
+# its files would replace the newer ones there. A PC with no known version is from before 0.0.1.
+ours=$(sed -n 's/^version=//p' "$here/../VERSION")
+theirs=$(r '/usr/local/lib/t3os/release 2>/dev/null || true' | sed -n 's/^.*Release \([0-9.]*\) (.*/\1/p')
+newest=$(printf '%s\n' "$ours" "$theirs" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+if [[ -n $theirs && $newest != "$ours" ]]; then
+  echo "$name runs t3os $theirs, but this folder has the older $ours. Nothing was changed." >&2
+  echo "Run desktop.sh from the folder of $theirs or newer: https://github.com/pingdotgg/t3os/releases" >&2
+  exit 1
+fi
 # Restarting t3os-spaced deletes every live agent screen, and running desktop
 # MCP servers keep the old code until their session ends. Wait for an idle box.
 idle() {
