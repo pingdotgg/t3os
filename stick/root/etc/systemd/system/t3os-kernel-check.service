@@ -8,7 +8,7 @@ Type=oneshot
 ExecStart=/usr/local/sbin/t3os-kernel-check
 # Stays active, so that a normal shutdown removes the file. A start that finds it follows a crash.
 RemainAfterExit=yes
-ExecStop=/bin/rm -f /var/lib/t3os/running
+ExecStop=/usr/local/sbin/t3os-kernel-check "" "" stop
 
 [Install]
 WantedBy=multi-user.target

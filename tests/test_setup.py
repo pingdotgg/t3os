@@ -330,11 +330,12 @@ class KernelCheckTests(unittest.TestCase):
     def test_records_a_start_that_followed_no_shutdown(self):
         unit = (STICK / "root/etc/systemd/system/t3os-kernel-check.service").read_text()
         self.assertIn("RemainAfterExit=yes", unit)
-        stop = re.search(r"^ExecStop=(.*)$", unit, re.M)[1]
+        stop = shlex.split(re.search(r"^ExecStop=(.*)$", unit, re.M)[1])
         with tempfile.TemporaryDirectory() as tmp:
             state, boot = Path(tmp, "var/lib/t3os"), Path(tmp, "proc/sys/kernel/random/boot_id")
             state.mkdir(parents=True)
             boot.parent.mkdir(parents=True)
+            Path(tmp, "proc/uptime").write_text("100.00 200.00\n")
             def crash_log(name, age):
                 log = Path(tmp, f"var/lib/systemd/pstore/{name}/001/dmesg.txt")
                 log.parent.mkdir(parents=True)
@@ -347,17 +348,19 @@ class KernelCheckTests(unittest.TestCase):
                 boot.write_text(name + "\n")
                 subprocess.run(["bash", STICK / "root/usr/local/sbin/t3os-kernel-check", tmp, "7.3.0-15-generic"],
                                capture_output=True, check=True)
-                return (state / "crash").read_text().split()[1:] if (state / "crash").exists() else []
+                return (state / "crash").read_text().split()[1:2] if (state / "crash").exists() else []
 
             def shut_down():
-                subprocess.run(stop.replace("/var/", tmp + "/var/").split(), check=True)
+                subprocess.run(["bash", STICK / "root" / stop[0].lstrip("/"), tmp, *stop[2:]], check=True)
 
             self.assertEqual(start("one"), [])
             self.assertEqual(start("one"), [], "the same start, checked twice")
             shut_down()
             self.assertEqual(start("two"), [])
             self.assertEqual(start("three"), ["unknown"])
+            (state / "crash").write_text("1000 unknown three\n")  # a wrong clock at the start
             shut_down()
+            self.assertGreater(int((state / "crash").read_text().split()[0]), 1000)
             self.assertEqual(start("four"), ["unknown"], "a normal restart keeps the record")
             crash_log(2000, -5)
             self.assertEqual(start("five"), ["kernel"])

@@ -5,7 +5,7 @@
 # SSH login, and in t3os-doctor. It never changes the kernel. A crash error goes
 # away when the box runs another kernel.
 # It also records each start that followed no shutdown, for the `t3os` command.
-# $1 is a fake root for tests.
+# $1 is a fake root for tests. $3 is "stop" at a normal shutdown.
 set -uo pipefail
 root=${1:-}
 kernel=${2:-$(uname -r)}
@@ -32,12 +32,22 @@ done
 # on the disk, so a later normal restart does not hide it.
 state=$root/var/lib/t3os
 boot=$(cat "$root/proc/sys/kernel/random/boot_id" 2>/dev/null)
+# The clock can be wrong at a start. So the record also has the ID of the start, and a
+# normal shutdown writes the time again, from the clock as it is then.
+if [[ ${3:-} == stop ]]; then
+  if read -r _ cause id 2>/dev/null <"$state/crash" && [[ $id == "$boot" ]]; then
+    read -r up _ <"$root/proc/uptime"
+    echo "$(($(date +%s) - ${up%.*})) $cause $boot" >"$state/crash"
+  fi
+  rm -f "$state/running"
+  exit 0
+fi
 if [[ -d $state && -n $boot && $(cat "$state/running" 2>/dev/null) != "$boot" ]]; then
   if [[ -e $state/running ]]; then
     cause=unknown
     # systemd-pstore saves the log of a crash at the start after it.
     [[ -z $(find "$root/var/lib/systemd/pstore" -name dmesg.txt -newer "$state/running" 2>/dev/null) ]] || cause=kernel
-    echo "$(date +%s) $cause" >"$state/crash"
+    echo "$(date +%s) $cause $boot" >"$state/crash"
     chmod 644 "$state/crash"
   fi
   echo "$boot" >"$state/running"

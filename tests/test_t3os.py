@@ -102,7 +102,7 @@ class CommandTests(unittest.TestCase):
         for patch in (mock.patch.multiple(
                 t3os, RELEASES=base + "/releases", REPO=base, INTAKE=base + "/v2/events", HISTORY=self.history,
                 RELEASE_TEXT=self.tmp / "none", GUIDE=self.tmp / "guide", DOCTOR=ROOT / "bin/t3os-doctor",
-                WIFI=self.tmp / "wifi.yaml", CRASH=self.tmp / "crash", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts",
+                WIFI=self.tmp / "wifi.yaml", CRASH=self.tmp / "crash", PROC=self.tmp / "proc", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts",
                 failed_checks=lambda: ["screen.browser"]),
                 mock.patch.dict(os.environ, {"PATH": f"{fake}:{os.environ['PATH']}", "CLAUDECODE": "1"})):
             patch.start()
@@ -671,26 +671,38 @@ class UpdateTests(CommandTests):
 
     def test_notice_after_a_crash_until_an_agent_told_the_user(self):
         self.publish(NEW)
-        self.run_command("update", "told")
         self.run_command("update", "start")
-        t3os.CRASH.write_text(f"{int(time.time()) + 60} kernel\n")
+        with mock.patch.object(t3os.time, "time", return_value=time.time() + 30):
+            self.run_command("update", "told")
+        t3os.CRASH.write_text(f"{int(time.time()) + 60} kernel one\n")
         for _ in range(2):  # also after an older `told`, with the update that the crash ended
             said = self.notice(days=0.5 / 24)
             self.assertIn("after a kernel crash", said)
             self.assertIn("has no end", said)
         with mock.patch.object(t3os.time, "time", return_value=time.time() + 3600):
             self.assertIn("after a kernel crash", self.run_command("info")[1])
+            self.finish("stopped", "crashed")
+            self.assertIn("after a kernel crash", self.notice(), "only `told` ends it")
             self.assertIn("none about this crash", self.run_command("update", "told")[1])
             self.assertEqual(self.notice(), "")
         self.assertNotIn("kernel crash", self.notice(days=2))
         self.assertNotIn("kernel crash", self.run_command("info")[1], "a time in the future")
 
+    def test_notice_after_a_crash_with_a_wrong_clock(self):
+        self.publish(OLD)
+        (t3os.PROC / "sys/kernel/random").mkdir(parents=True)
+        (t3os.PROC / "sys/kernel/random/boot_id").write_text("one\n")
+        (t3os.PROC / "uptime").write_text("120.50 300.00\n")
+        for wrong in (1000, int(time.time()) + 400 * 86400):
+            t3os.CRASH.write_text(f"{wrong} kernel one\n")
+            self.assertIn("after a kernel crash", self.notice())
+
     def test_notice_after_a_power_cut_ends_after_a_week(self):
         self.publish(OLD)
-        t3os.CRASH.write_text(f"{int(time.time())} unknown\n")
+        t3os.CRASH.write_text(f"{int(time.time())} unknown one\n")
         self.assertIn("without a shutdown", self.notice(days=6))
         self.assertEqual(self.notice(days=8), "")
-        for broken in ("", "soon kernel", "9" * 30 + " kernel"):
+        for broken in ("", "soon kernel one", "9" * 30 + " kernel one"):
             t3os.CRASH.write_text(broken)
             self.assertEqual(self.notice(), "")
 
