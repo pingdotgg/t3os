@@ -353,6 +353,9 @@ def quote(value):
 
 print("      access-points:")
 for name in names:
+    # Netplan does not escape a \ in the name, and wpa_supplicant reads it as the start of an
+    # escape, such as \n. The password has no escapes. t3os feedback undoes this.
+    name = name.replace("\\", r"\\")
     print(f"        {quote(name)}:")
     print(f"          password: {quote(password)}")
 PY

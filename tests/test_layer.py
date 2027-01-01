@@ -217,6 +217,17 @@ class LayerTests(unittest.TestCase):
                 wifi = (self.cache / "stage/t3os/wifi.yaml").read_text()
                 self.assertIn(f'password: "{quoted}"', wifi)
 
+    def test_a_backslash_in_a_wifi_name_is_doubled(self):
+        # YAML halves the backslashes, and then wpa_supplicant does. The limit of 32 bytes is for the real name.
+        for name, keys in ((r"Back\slash", [r"Back\\\\slash"]), (r"Sam's\net", [r"Sam's\\\\net", r"Sam’s\\\\net"]),
+                           ("\\" * 32, ["\\" * 128])):
+            with self.subTest(name=name):
+                result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), WIFI_SSID=name, WIFI_PASS=r"pass\word")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                wifi = (self.cache / "stage/t3os/wifi.yaml").read_text(encoding="utf-8")
+                self.assertEqual(wifi, "      access-points:\n" + "".join(
+                    f'        "{key}":\n          password: "pass\\\\word"\n' for key in keys))
+
     def test_a_turkish_computer_can_build(self):
         # In this locale of glibc, [a-z] does not match an i. macOS does not have the files to make it.
         env = {"LC_ALL": "tr_TR.UTF-8", "LOCPATH": str(self.tmp)}

@@ -348,6 +348,18 @@ class FeedbackTests(CommandTests):
         for text in ("Sam’s\u00a0iPhone", t3os.tidy("Sam’s\u00a0iPhone"), r"Sam\xe2\x80\x99s\xc2\xa0iPhone"):
             self.assertEqual(clean(f"ssid={text}"), "ssid=[redacted]")
 
+    def test_a_wifi_name_with_a_backslash_is_masked(self):
+        # A new stick writes a \ in the name as four in the file, an older one as two.
+        for in_file in (r'"Attic\\\\net"', r'"Attic\\net"'):
+            with mock.patch.object(t3os.subprocess, "run", return_value=mock.Mock(stdout=in_file + ': {password: "x"}')):
+                clean = t3os.masker()
+            for text in (r"Attic\net", r"Attic\\net", r"Attic\x5cnet"):
+                with self.subTest(in_file=in_file, text=text):
+                    self.assertEqual(clean(f"ssid={text}"), "ssid=[redacted]")
+        # A password is not doubled, so half of its backslashes is not private. It would hide a part of the name first.
+        with mock.patch.object(t3os.subprocess, "run", return_value=mock.Mock(stdout=r'"bar baz": {password: "long\\\\bar"}')):
+            self.assertEqual(t3os.masker()(r"long\\bar long\bar baz"), r"[redacted] long\[redacted]")
+
     def test_drop_deletes_and_long_text_is_refused(self):
         _, _, [name] = self.draft()
         self.assertEqual(self.run_command("feedback", "drop", name)[0], 0)

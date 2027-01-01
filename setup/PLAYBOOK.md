@@ -255,7 +255,7 @@ setting at its top. Use `*_FILE` settings for secrets. Example:
     TS_AUTHKEY_FILE=/Users/octocat/.config/t3os/secrets/tailscale   # only with an auth key
 
 Write one literal `KEY=value` per line. Use absolute paths. Quote values with
-spaces, quotes or `#` using Python's `shlex.quote`. Outside quotes, `#` starts
+spaces, quotes, `\` or `#` using Python's `shlex.quote`. Outside quotes, `#` starts
 a comment. Use literal dollar signs, including in password hashes. For file
 paths, the builder also accepts `~/` and `$HOME/` for older settings.
 

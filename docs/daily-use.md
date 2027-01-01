@@ -175,7 +175,8 @@ keyboard, unless you set `T3OS_PASSWORD_HASH`
 
 **You have a new Wi-Fi network or password.** Connect Ethernet and open the Wi-Fi
 file with `ssh -t t3os sudo nano /etc/t3os/wifi.yaml`. It must look like this, with
-the same spaces at the start of each line. Then run
+the same spaces at the start of each line. Write a `\` in the name as `\\\\`, and one in
+the password as `\\`. Then run
 `ssh t3os sudo chmod 600 /etc/t3os/wifi.yaml` and restart the PC.
 
 ```yaml

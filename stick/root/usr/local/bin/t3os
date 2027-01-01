@@ -370,7 +370,10 @@ def masker() -> Callable[[str], str]:
     loader.exec_module(doctor)
     user = pwd.getpwuid(os.getuid())
     wifi = subprocess.run(["sudo", "-n", "cat", str(WIFI)], capture_output=True, text=True).stdout
-    private = [user.pw_gecos.split(",")[0], *map(json.loads, re.findall(r'"(?:[^"\\]|\\.)+"', wifi))]
+    quoted = [(json.loads(text), is_name) for text, is_name in re.findall(r'("(?:[^"\\]|\\.)+")(:?)', wifi)]
+    private = [user.pw_gecos.split(",")[0], *(text for text, _ in quoted)]
+    # build.sh doubles a \ in a Wi-Fi name, but not in its password.
+    private += [text.replace(r"\\", "\\") for text, is_name in quoted if is_name]
     private += [tidy(text) for text in private]  # as in the report, where a special space is a normal one
     return doctor.masker("box", {socket.gethostname(), socket.gethostname().split(".")[0]}, user.pw_name, private)
 
