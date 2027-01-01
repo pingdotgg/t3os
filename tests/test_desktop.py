@@ -158,6 +158,23 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(run(*args), " ".join(args))
         self.assertEqual(run("x", display=None), "x")
 
+    def test_xvfb_run_picks_a_free_display_beside_the_main_screen(self):
+        script = (ROOT / "usr/local/bin/xvfb-run").read_text().replace("/usr/bin/xvfb-run", "xvfb-run")
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "xvfb-run").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            Path(tmp, "xvfb-run").chmod(0o755)
+
+            def run(*args):
+                return subprocess.check_output(["sh", "-c", script, "xvfb-run", *args], text=True,
+                                               env={"PATH": f"{tmp}:/usr/bin:/bin"}).splitlines()
+
+            self.assertEqual(run("true"), ["-a", "true"])
+            self.assertEqual(run("-a", "true"), ["-a", "true"])
+            self.assertEqual(run("--auto-servernum", "true"), ["--auto-servernum", "true"])
+            self.assertEqual(run("-n", "100", "true"), ["-n", "100", "true"])
+            self.assertEqual(run("--server-num=100", "true"), ["--server-num=100", "true"])
+            self.assertEqual(run("-s", "-screen 0 800x600x24", "true"), ["-a", "-s", "-screen 0 800x600x24", "true"])
+
     def test_only_provisioning_enables_screen_services(self):
         sbin = ROOT / "usr/local/sbin"
         setup = (sbin / "t3os-desktop-setup").read_text().replace("/etc/", "./etc/") \

@@ -1,0 +1,9 @@
+#!/bin/sh
+# The main agent screen is on :99, the display that xvfb-run uses by default.
+# Let xvfb-run pick a free display unless the caller chose one.
+for arg in "$@"; do
+  case "$arg" in
+    -a|--auto-servernum|-n|--server-num|--server-num=*) exec /usr/bin/xvfb-run "$@" ;;
+  esac
+done
+exec /usr/bin/xvfb-run -a "$@"
