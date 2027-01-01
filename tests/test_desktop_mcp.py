@@ -552,6 +552,14 @@ class DesktopMcpTests(unittest.TestCase):
             server.key("ctrl+l XF86Reload Return")
             self.assertEqual(calls, [("xdotool", "key", "--", "ctrl+l", "XF86Reload", "Return")])
 
+    def test_a_sign_is_sent_by_its_code_because_xdotool_knows_only_names(self):
+        server = load_server()
+        calls = []
+        with mock.patch.object(server, "run", lambda *args, **_: calls.append(args) or b""):
+            server.key("ctrl++ + ctrl+- ctrl+/ ctrl+shift++ ctrl+a Page_Down €")
+        self.assertEqual(calls, [("xdotool", "key", "--", "ctrl+U002B", "U002B", "ctrl+U002D", "ctrl+U002F",
+                                  "ctrl+shift+U002B", "ctrl+a", "Page_Down", "€")])
+
     def test_a_folder_in_tmp_from_another_account_is_refused(self):
         spec = importlib.util.spec_from_file_location("desktop_mcp", SERVER)
         server = importlib.util.module_from_spec(spec)
