@@ -401,6 +401,27 @@ echo "after the error"
         self.assertIn(f"finished: start installing b\nfailed: blocked: {reason}\n", result.stdout, result.stderr)
         self.assertTrue(result.stdout.endswith(f"t3os: blocked failed, retrying in 20 s: {reason}\n"), result.stdout)
 
+    def test_a_failed_tailscale_key_does_not_block_apt(self):
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        join = "tailscale_join() {" + text.split("\ntailscale_join() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        # The real installer adds its source also when the download of the key failed.
+        script = r"""set -Eeuo pipefail
+apt=(apt_get) user=sam
+apt_get() { if [[ -e tailscale.list && ! -s key ]]; then echo "the repository is not signed" >&2; return 100; fi; }
+curl() { echo 'cat good >key 2>/dev/null; echo deb >tailscale.list; [ -s key ]'; }
+tailscale() { :; }
+systemctl() { :; }
+""" + join.replace("/etc/apt/sources.list.d/", "") + """
+start() { (tailscale_join) & wait $! && echo joined || echo failed; apt_get update; }
+start  # the download of the key fails
+echo deb >tailscale.list  # a power cut in the installer leaves the source without a key
+echo key >good
+start
+cat tailscale.list"""
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True)
+        self.assertEqual((result.returncode, result.stdout), (0, "failed\njoined\ndeb\n"), result.stderr)
+
     def test_the_dev_tools_install_next_to_the_other_steps(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         steps = text.split("\nfinished=()", 1)[1].split("\n# Use the same tools", 1)[0]

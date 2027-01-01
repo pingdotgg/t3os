@@ -117,9 +117,13 @@ record() {
 # The join itself runs in t3os-tailscale.service, which retries until it works,
 # so a failed join does not block the rest of first boot.
 tailscale_join() {
+  # The installer adds its apt source also when the download of its key failed. Then each
+  # `apt-get update` fails, here in the next try too, and the rest of first boot never runs.
+  local list=/etc/apt/sources.list.d/tailscale.list
+  rm -f "$list"
   "${apt[@]}" update
   "${apt[@]}" install avahi-daemon
-  curl -fsSL https://tailscale.com/install.sh | sh
+  curl -fsSL https://tailscale.com/install.sh | sh || { rm -f "$list"; return 1; }
   # The user runs `tailscale serve` for `t3 pair --tailscale` and the screens.
   tailscale set --operator="$user"
   systemctl enable t3os-tailscale.service
