@@ -187,7 +187,7 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
 # ----------------------------------------------------------------- this PC
 
 
-def history() -> Tuple[List[dict], int]:
+def history(*, intact_tail: bool = False) -> Tuple[List[dict], int]:
     """The record, oldest first, and how many lines nobody can read (a power cut can leave one)."""
     lines, broken = [], 0
     try:
@@ -203,6 +203,8 @@ def history() -> Tuple[List[dict], int]:
             lines.append(entry)
         elif line.strip():
             broken += 1
+            if intact_tail:  # A return needs an unbroken record back to the previous release.
+                lines.clear()
     return lines, broken
 
 
@@ -278,7 +280,8 @@ def info(_: argparse.Namespace) -> None:
         print(f"Installed: {str(first.get('time') or 'unknown date')[:10]}, from {label(first)}. Since then: {since}.")
         for entry in entries[1:]:
             if entry.get("kind") == "updated":
-                print(f"  Updated to {label(entry)} on {str(entry.get('time'))[:10]}.")
+                action = "Went back" if entry.get("reverted") else "Updated"
+                print(f"  {action} to {label(entry)} on {str(entry.get('time'))[:10]}.")
             elif entry.get("kind") == "update-stopped":
                 # Without the reason: it can have private text, and people post this output.
                 print(f"  Update to {label(entry.get('target') or {})} stopped on {str(entry.get('time'))[:10]}.")
@@ -594,7 +597,8 @@ def agent() -> str:
 
 
 def update(args: argparse.Namespace) -> None:
-    entries, _ = history()
+    reverting = args.action == "reverted"
+    entries, broken = history(intact_tail=reverting)
     if args.notice:
         return notice(entries)
     if args.action == "show":
@@ -606,6 +610,8 @@ def update(args: argparse.Namespace) -> None:
             raise Stop(f"Could not save this, so new sessions can repeat the notice: {error}")
         print("Saved. New sessions get no notice about updates for a day.")
         return
+    if reverting and broken and sum(e.get("kind") in ("install", "updated") for e in entries) < 2:
+        raise Stop(f"Cannot verify the previous release with unreadable lines in {HISTORY}. Nothing was recorded.")
     if not entries:
         raise Stop(f"There is no record in {HISTORY}. UPDATING.md says how to start one: t3os update")
     now, start = entries[-1], open_start(entries)
@@ -613,6 +619,8 @@ def update(args: argparse.Namespace) -> None:
         if not number(args.text):
             raise Stop("Name the release that your user does not want: t3os update declined <version>")
         line = {"kind": "update-declined", "target": {"version": args.text}}
+    elif reverting:
+        line = reverted_line(entries, args.text)
     elif args.action == "start":
         if start:
             raise Stop("An update is already open. Run t3os update and check who is working on it.")
@@ -642,14 +650,17 @@ def update(args: argparse.Namespace) -> None:
     # A decline changes neither the installed version nor which update is open.
     with HISTORY.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        current, _ = history()
+        current, now_broken = history(intact_tail=reverting)
         changed = any(e.get("kind") != "update-declined" for e in current[len(entries):])
+        # A broken line can shorten the history used to verify a return.
+        if reverting and (now_broken != broken or current[:len(entries)] != entries):
+            changed = True
         if not current or (changed and args.action != "declined"):
             raise Stop("Another command changed the update record. Nothing was recorded. Run t3os update again.")
         if args.action == "start":
             # The record is append-only. Two attempts can have the same commit and even the same time.
             line["attempt"] = len(current) + 1
-        if args.action != "done":
+        if line["kind"] != "updated":
             line.update({key: current[-1].get(key) for key in ("version", "stage", "commit", "modified")})
         append({"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **line, "by": agent()})
     if args.action != "start":  # an agent can die in the middle, and then the next session must hear about it
@@ -661,6 +672,23 @@ def update(args: argparse.Namespace) -> None:
     if args.action == "start":
         print(f"Update target: {newest.version} ({newest.commit}).")
         print(f"Use --attempt {line['attempt']} with t3os update done or stopped.")
+
+
+def reverted_line(entries: List[dict], commit: Optional[str]) -> dict:
+    """Record a verified return to the release before the last completed update."""
+    changes = (e for e in reversed(entries) if e.get("kind") != "update-declined")
+    last = next(changes, {})
+    if (last.get("kind") != "updated" or last.get("reverted") or not last.get("commit")
+            or not last.get("version") or last["commit"] != entries[-1].get("commit")):
+        raise Stop("The last step must be a completed update. Nothing was recorded.")
+    old = next((e for e in changes if e.get("kind") in ("install", "updated")), {})
+    if (not re.fullmatch("[0-9a-f]{40}", commit or "") or old.get("commit") != commit
+            or last.get("from") != {"version": old.get("version"), "commit": commit}):
+        raise Stop("Give the full OLD commit of the update you went back from. Nothing was recorded.")
+    # Older commands also read the last updated entry for pending work.
+    return {"kind": "updated", "reverted": True, "from": {"version": last["version"], "commit": last["commit"]},
+            **{key: old.get(key) for key in ("version", "stage", "commit", "modified")},
+            "applied": [], "pending": old.get("pending", [])}
 
 
 def done_line(now: dict, start: dict) -> dict:
@@ -808,10 +836,11 @@ def parse(argv: List[str]) -> argparse.Namespace:
     sub.set_defaults(run=feedback)
 
     sub = verbs.add_parser("update", help="what a newer release changes, and the record of an update")
-    sub.add_argument("action", nargs="?", default="show", choices=("show", "told", "start", "done", "stopped", "declined"),
+    sub.add_argument("action", nargs="?", default="show", choices=("show", "told", "start", "done", "stopped", "declined", "reverted"),
                      help="record a step. `told`: your user knows about the release. `done` reads JSON on stdin. Without one: show the changes and the instructions")
     sub.add_argument("text", nargs="?",
-                     help="the full NEW commit for `start`, the reason for `stopped`, the version for `declined`")
+                     help="the full NEW commit for `start`, the reason for `stopped`, the version for `declined`, "
+                          "the full OLD commit for `reverted` after you have put the old files back")
     sub.add_argument("--attempt", type=int, help="for done and stopped, the number printed by start")
     sub.add_argument("--notice", action="store_true", help=argparse.SUPPRESS)
     sub.set_defaults(run=update)

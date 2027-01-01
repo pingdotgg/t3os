@@ -534,6 +534,88 @@ class UpdateTests(CommandTests):
         self.assertEqual(self.finish("done", stdin='{"applied": ["b"], "pending": []}')[0], 0)
         self.assertNotIn("Waits since the last update:", self.run_command("info")[1])
 
+    def test_reverted_records_the_previous_release_offline(self):
+        self.publish(NEW)
+        self.run_command("update", "start", NEW.commit)
+        self.finish("done", stdin='{"applied": [], "kept": ["a"], "pending": ["first task"]}')
+        self.publish(NEXT._replace(stage="beta"))
+        self.run_command("update", "start", NEXT.commit)
+        self.finish("done", stdin='{"applied": [], "pending": ["second task"]}')
+        self.run_command("update", "declined", "0.0.11")
+        before = self.history.read_bytes()
+        self.server.files.clear()
+        self.server.asked.clear()
+        code, out = self.run_command("update", "reverted", NEW.commit)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.server.asked, [])
+        self.assertTrue(self.history.read_bytes().startswith(before))
+        last = self.lines()[-1]
+        self.assertEqual((last["version"], last["stage"], last["commit"], last["modified"]), (*NEW, True))
+        self.assertEqual(last["from"]["commit"], NEXT.commit)
+        self.publish(NEXT)
+        _, info = self.run_command("info")
+        self.assertIn("Went back to 0.0.2 (bbbbbbb + local changes)", info)
+        self.assertIn("first task", info)
+        self.assertNotIn("second task", info)
+        self.assertIn(f"OLD={NEW.commit}", self.run_command("update")[1])
+
+    def test_reverted_requires_the_exact_source_of_the_last_completed_update(self):
+        def refused(*args):
+            before = self.history.read_bytes()
+            self.assertEqual(self.run_command("update", "reverted", *args)[0], 1)
+            self.assertEqual(self.history.read_bytes(), before)
+
+        refused(OLD.commit)
+        self.publish(NEW)
+        self.run_command("update", "start")
+        self.finish("done", stdin='{"applied": []}')
+        refused()
+        refused(OLD.commit[:7])
+        refused(NEXT.commit)
+        self.assertEqual(self.run_command("update", "reverted", OLD.commit)[0], 0)
+        refused(OLD.commit)
+        refused(NEW.commit)
+        self.run_command("update", "start")
+        self.finish("done", stdin='{"applied": []}')
+        self.publish(NEXT)
+        self.run_command("update", "start")
+        refused(OLD.commit)
+        self.finish("stopped", "partial")
+        refused(OLD.commit)
+
+    def test_reverted_needs_intact_history_only_from_the_previous_release(self):
+        self.history.write_text(self.history.read_text() + '{"broken')
+        for release in (NEW, NEXT):
+            self.publish(release)
+            self.assertEqual(self.run_command("update", "start", release.commit)[0], 0)
+            self.assertEqual(self.finish("done", stdin='{"applied": []}')[0], 0)
+        intact = self.history.read_bytes()
+        self.assertEqual(self.run_command("update", "reverted", NEW.commit)[0], 0)
+        self.assertTrue(self.history.read_bytes().startswith(intact))
+        self.assertEqual(t3os.history()[1], 1)
+        lines = intact.splitlines(keepends=True)
+        for position in (-1, len(lines)):  # between the two releases or after the last one
+            damaged = b"".join(lines[:position] + [b'{"broken\n'] + lines[position:])
+            self.history.write_bytes(damaged)
+            code, out = self.run_command("update", "reverted", NEW.commit)
+            self.assertEqual(code, 1, out)
+            self.assertIn("unreadable", out)
+            self.assertEqual(self.history.read_bytes(), damaged)
+
+    def test_reverted_checks_the_same_history_under_the_lock(self):
+        self.publish(NEW)
+        self.run_command("update", "start")
+        self.finish("done", stdin='{"applied": []}')
+        before = self.history.read_bytes()
+        # Another writer changes the record between the first read and the lock.
+        for changed in (before + b'{"broken\n', before.replace(OLD.commit.encode(), NEXT.commit.encode()),
+                        before + b'{"kind": "update-started"}\n'):
+            self.history.write_bytes(before)
+            with mock.patch.object(fcntl, "flock", side_effect=lambda *_: self.history.write_bytes(changed)):
+                code, out = self.run_command("update", "reverted", OLD.commit)
+            self.assertEqual(code, 1, out)
+            self.assertEqual(self.history.read_bytes(), changed)
+
     def test_the_stage_comes_from_the_new_release(self):
         for before, after in ((None, "alpha"), ("alpha", "beta"), ("beta", "")):
             self.history.write_text(json.dumps({**INSTALL, "version": None, "stage": before, "commit": None}) + "\n")

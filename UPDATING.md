@@ -78,8 +78,11 @@ If `/var/lib/t3os/history.jsonl` is missing, start it with this line, as root wi
    and start over.
 3. Save every file that you will change or delete in
    `/var/lib/t3os/backup/<OLD>-to-<NEW>.tar.gz`, and list the files that you will add
-   next to it. If that backup exists, an interrupted update made it. Do not overwrite
-   it.
+   next to it. After going back, keep earlier backups separate. For subsequent updates
+   use the subfolder `after-<LINE>` under `backup`, where LINE is the line number of the
+   most recent return in the history (count from 1). Reuse an archive and list only for a
+   confirmed continuation of the same attempt. Never overwrite them. If you cannot
+   account for the original of every file, stop before changing files.
 4. Do each item in the release notes. Skip an item when its "Only when" is not true.
 5. Install the files as `root:root`, mode 755 if Git says so, else 644. Your umask can
    make them private, so set the mode yourself. Then run `sync`. A power cut in the next
@@ -131,3 +134,54 @@ continues from there. Write `~` for the home folder, and no names or addresses.
 
 Then tell the user in a few lines: the new version, what you kept, what you skipped and
 why, and what waits for them.
+
+## Going back
+
+Only when the user asks to go back from the last completed update. This does not undo
+package updates. Check that no other agent is updating the PC.
+
+**Before changing files**, check all of this. Stop if anything is missing or unclear.
+
+- Run `t3os doctor` and keep the output. Account for any failures before you start.
+- Read `/var/lib/t3os/history.jsonl` in order. The last step, ignoring declines, must
+  be an `updated` entry for the current release, not itself a return (`reverted`).
+  Its `from` must match the version and full commit of the preceding `install` or
+  `updated` entry. Call that commit OLD and the current commit NEW. Every line from
+  the OLD entry to the end must be readable.
+- Make sure you will have a command that lists `reverted` in `t3os update --help`
+  after going back. If the older command lacks it, first verify a clean release
+  checkout that supports it as in section 1. Use `python3 stick/root/usr/local/bin/t3os`
+  from that checkout in place of `t3os` to record the return.
+- List every attempt between OLD and NEW from the history, including starts without
+  an end. For each target, including NEW, check `git diff OLD <target> -- stick bin`
+  and the corresponding `<OLD>-to-<target>.tar.gz` and additions list from section 3.
+  An attempt proven to have changed nothing needs no archive. For each affected
+  path use the earliest record of its original contents or absence. A later archive
+  can contain an intermediate version or omit a file already at NEW. Check the plan
+  against OLD in Git and known local edits.
+- Check which running programs need files you will change or remove. For example,
+  desktop servers from 0.0.7 and 0.0.8 call `wait_button.py` after each click.
+  If going back removes it, include your own session's server. It can stay open
+  for the life of the session. If an affected server is in use or you cannot keep
+  new ones from starting during the change, stop and agree on a time with the user.
+  With the user's agreement, you can end idle servers with no work or apps to lose.
+  Check that all affected servers have exited. Do not use desktop tools again
+  in this session.
+- Note which services are enabled and check what the old setup script does.
+  Do not rerun an older `t3os-desktop-setup` that enables disabled services.
+  Use the saved Codex and Openbox settings from section 3, keeping local edits.
+  If you cannot put the settings back safely, stop.
+
+Put the old files back, preserving local edits. Remove only confirmed additions that
+are still unchanged. Verify every affected path against OLD, allowing only confirmed
+local differences. Sync and reload the changed units. Respect the restart limits
+in section 3. Check the settings and that the same services are enabled. Run
+`t3os doctor` again and compare with the first run. An unchanged failure you can
+explain, such as a service the user turned off, can stay. Stop and tell the user
+if anything is only partly back or a check fails for the first time, gets worse
+or gives a result you cannot explain.
+
+Only then run `t3os update reverted <OLD>` with the full commit. It only records
+the result. Check that `t3os info` and the last history line show OLD. On error,
+check the record before retrying. Do not start another update with a wrong version.
+Tell the user about any restarts still needed.

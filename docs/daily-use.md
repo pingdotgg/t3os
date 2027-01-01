@@ -86,8 +86,9 @@ your PC, and applies what fits. It keeps the settings that you changed.
 - **To see what happened,** run `ssh t3os t3os info`. It shows the installed version and
   each update since, also one that did not finish. The record is
   `/var/lib/t3os/history.jsonl`, and it stays on the PC.
-- **To go back,** ask an agent to restore the files in `/var/lib/t3os/backup`. That does
-  not undo package updates.
+- **To go back,** ask an agent to follow [Going back](../UPDATING.md#going-back) in
+  `t3os guide update`. It must check the files and record which version you went back to.
+  This does not undo package updates.
 - **The disk layout never changes.** That needs a new install.
 
 ## Restart or turn off
