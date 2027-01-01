@@ -537,6 +537,10 @@ class ParserTests(unittest.TestCase):
             files[doctor.CODEX_MANAGED] = "# Managed\n" + setting + "\n[features]\nshell_snapshot = false\n"
             self.assertEqual(doctor.manifest_linked(box)[0], doctor.OK)
             files[doctor.CODEX_MANAGED] = ""
+            files[doctor.CODEX_REQUIREMENTS] = "additional_" + setting
+            self.assertEqual(doctor.manifest_linked(box)[0], doctor.OK)
+            files[doctor.CODEX_REQUIREMENTS] = 'additional_developer_instructions = "old"'
+            self.assertEqual(doctor.manifest_linked(box)[0], doctor.WARN)
             files[box.home / ".codex/AGENTS.md"] = str(doctor.MANIFEST)
             self.assertEqual(doctor.manifest_linked(box)[0], doctor.OK)
 

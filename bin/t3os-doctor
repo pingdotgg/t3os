@@ -73,6 +73,7 @@ AGENT_SHELL = "/usr/local/lib/t3os/agent-shell.sh"
 DESKTOP_MCP = "/usr/local/lib/t3os/desktop_mcp.py"
 CLAUDE_MANAGED = Path("/etc/claude-code")
 CODEX_MANAGED = Path("/etc/codex/managed_config.toml")
+CODEX_REQUIREMENTS = Path("/etc/codex/requirements.toml")
 CDP_PORT = 9222
 RELEASES = "https://github.com/pingdotgg/t3os/releases"
 CLOCK_REFERENCES = ("https://www.google.com", "https://www.cloudflare.com")
@@ -944,12 +945,18 @@ def manifest_file(box: Box) -> Result:
 
 
 def codex_has_manifest(manifest: str) -> bool:
-    settings = read(CODEX_MANAGED)
+    # Setups up to 0.0.9 use the second one, and so do PCs with their own requirements.toml.
+    return (toml_has(CODEX_REQUIREMENTS, "additional_developer_instructions", manifest)
+            or toml_has(CODEX_MANAGED, "developer_instructions", manifest))
+
+
+def toml_has(path: Path, key: str, value: str) -> bool:
+    settings = read(path)
     if sys.version_info < (3, 11):  # no tomllib. A t3os PC has it
-        return "developer_instructions" in settings
+        return key in settings
     import tomllib
     try:
-        return tomllib.loads(settings).get("developer_instructions") == manifest
+        return tomllib.loads(settings).get(key) == value
     except tomllib.TOMLDecodeError:
         return False
 

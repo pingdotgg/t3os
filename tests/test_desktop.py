@@ -218,7 +218,36 @@ systemctl() {
                 self.assertEqual({link.name for link in wants.iterdir()}, enabled)
                 if off == units[2:]:
                     self.assertEqual(os.readlink(user / units[-1]), "/dev/null")
-                self.assertIn("notes \U0001F6A8", (root / "etc/codex/managed_config.toml").read_text(encoding="utf-8"))
+                self.assertIn("notes \U0001F6A8", (root / "etc/codex/requirements.toml").read_text(encoding="utf-8"))
+
+    def test_codex_gets_the_notes_next_to_the_instructions_of_the_user(self):
+        setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
+        script = re.search(r"^python3 - <<'PY'\n(.*?)^PY$", setup, re.M | re.S).group(1).replace("/etc/", "./etc/")
+        for own in (None, 'allowed_sandbox_modes = ["read-only"]\n'):
+            with self.subTest(own=own), tempfile.TemporaryDirectory() as tmp:
+                codex = Path(tmp, "etc/codex")
+                codex.mkdir(parents=True)
+                Path(tmp, "etc/t3os").mkdir()
+                if own:
+                    (codex / "requirements.toml").write_text(own)
+                for notes in ("old notes", "new notes"):  # the setup runs again after each update
+                    Path(tmp, "etc/t3os/AGENTS.md").write_text(notes)
+                    subprocess.run([sys.executable, "-c", script], cwd=tmp, check=True)
+                requirements = (codex / "requirements.toml").read_text()
+                managed = (codex / "managed_config.toml").read_text()
+                if own:
+                    self.assertEqual(requirements, own)
+                    self.assertIn('\ndeveloper_instructions = "new notes"\n', managed)
+                else:
+                    self.assertIn('\nadditional_developer_instructions = "new notes"\n', requirements)
+                    self.assertNotIn("developer_instructions", managed)
+                    with open(codex / "requirements.toml", "a") as file:
+                        file.write('allowed_sandbox_modes = ["read-only"]\n')
+                    Path(tmp, "etc/t3os/AGENTS.md").write_text("newest notes")
+                    subprocess.run([sys.executable, "-c", script], cwd=tmp, check=True)
+                    self.assertEqual((codex / "requirements.toml").read_text(), requirements.replace(
+                        "new notes", "newest notes") + 'allowed_sandbox_modes = ["read-only"]\n')
+                self.assertIn('T3OS_AGENT = "codex"', managed)
 
     def test_setup_does_not_take_our_chrome_wrapper_for_chrome(self):
         setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()

@@ -88,8 +88,9 @@ If `/var/lib/t3os/history.jsonl` is missing, start it with this line, as root wi
    `systemctl --user daemon-reload`. Restart only what the notes name.
 
 If `AGENTS.md` or `t3os-desktop-setup` changed, run `sudo t3os-desktop-setup`. Codex
-gets the notes for agents only that way. It writes `/etc/codex/managed_config.toml` and
-`/etc/xdg/t3os/openbox-rc.xml` again, so save those two first and put local changes back.
+gets the notes for agents only that way. It writes `/etc/codex/managed_config.toml`,
+`/etc/codex/requirements.toml` (only if t3os made it) and `/etc/xdg/t3os/openbox-rc.xml`
+again, so save those first and put local changes back.
 
 **Never do these:**
 
