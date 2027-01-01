@@ -112,6 +112,19 @@ class FileTests(unittest.TestCase):
                 self.assertEqual(folder.exists(), stays)
 
     @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
+    def test_the_cleanup_of_tmp_keeps_the_link_that_an_open_chrome_needs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chrome = Path(tmp, "tmp/com.google.Chrome.a1B2c3")
+            chrome.mkdir(parents=True)
+            for name in ("SingletonCookie", "other"):
+                (chrome / name).symlink_to("1234567890")
+            # Like Ubuntu's tmp.conf, but with an age of 0, which removes files of every age.
+            Path(tmp, "tmp.conf").write_text("d /tmp - - - 0\n")
+            subprocess.run(["systemd-tmpfiles", f"--root={tmp}", "--clean", Path(tmp, "tmp.conf"),
+                            ROOT / "etc/tmpfiles.d/t3os-spaces.conf"], check=True)
+            self.assertEqual([path.name for path in chrome.iterdir()], ["SingletonCookie"])
+
+    @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
     def test_ssh_from_ghostty_and_kitty_finds_the_terminal(self):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["systemd-tmpfiles", f"--root={tmp}", "--create", ROOT / "etc/tmpfiles.d/t3os-terminals.conf"], check=True)
