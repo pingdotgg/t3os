@@ -113,6 +113,14 @@ class DiskGuardTests(unittest.TestCase):
         self.assertIn("remove the USB drive", message)
         self.assertIn("pick ERASE", message)
 
+    def test_a_network_install_that_finds_its_own_install_says_to_start_from_the_disk(self):
+        message = self.install(NVME, full="nvme0n1", flag="t3os.auto ip=dhcp url=http://192.0.2.10:8080/t3os.iso")
+        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. Nothing was erased.", message)
+        self.assertIn("start the PC from its disk", message)
+        self.assertNotIn("USB drive", message)
+        # an argument that only ends in url= is still a USB install
+        self.assertIn("remove the USB drive", self.install(NVME, full="nvme0n1", flag="t3os.auto cloud-config-url=http://192.0.2.10/c"))
+
     def test_erase_stops_and_names_the_disks_when_there_is_more_than_one(self):
         for flag in ("t3os.auto", "t3os.erase"):
             message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", flag=flag)
@@ -232,6 +240,26 @@ esac
             self.assertIn("1.7 of about 2.7 GB", detail(target, True, 1700))  # not the files of the installer itself
             self.assertIn("5.0 of about 5.0 GB", detail(target, True, 5000))
             self.assertNotEqual(detail(target, False), before)
+
+    def test_a_network_install_speaks_of_the_cable_not_the_usb_drive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            usb, net = Path(tmp, "usb"), Path(tmp, "net")
+            usb.write_text("BOOT_IMAGE=/casper/vmlinuz autoinstall t3os.auto quiet --- quiet\n")
+            net.write_text("BOOT_IMAGE=/vmlinuz autoinstall t3os.auto ip=dhcp url=http://192.0.2.10:8080/t3os.iso --- quiet\n")
+            # EXTRA_CMDLINE can add an argument that ends in url=: still a USB install
+            extra = Path(tmp, "extra")
+            extra.write_text("BOOT_IMAGE=/casper/vmlinuz autoinstall t3os.auto cloud-config-url=http://192.0.2.10/config quiet --- quiet\n")
+            for cmdline, says, never in ((usb, "Leave the USB drive in", "network cable"), (extra, "Leave the USB drive in", "network cable"),
+                                         (net, "Leave the network cable in", "USB drive")):
+                for step in "14":
+                    text = re.sub(r"\s*\n\s*", " ", self.draw(("step", step), CMDLINE=str(cmdline)))
+                    self.assertNotIn(never, text)
+                text = re.sub(r"\s*\n\s*", " ", self.draw(("step", "1"), CMDLINE=str(cmdline)))
+                self.assertIn(says, text)
+            self.assertIn("restarts from its disk", re.sub(r"\s*\n\s*", " ", self.draw(("step", "4"), CMDLINE=str(net))))
+            for cmdline in (usb, extra):
+                text = re.sub(r"\s*\n\s*", " ", self.draw(("step", "4"), CMDLINE=str(cmdline)))
+                self.assertIn("Remove the USB drive when this screen goes black", text)
 
     def test_every_line_fits_on_a_screen_of_80_columns(self):
         long = "word " * 60

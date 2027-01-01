@@ -12,6 +12,8 @@
 set -u
 here=$(dirname "$0")
 tty=${TERMINAL:-/dev/tty8}
+# A network install (PXE) has url= on the kernel line: no USB drive to leave in or take out.
+netboot=$(grep -Eqs '(^|[[:space:]])url=' "${CMDLINE:-/proc/cmdline}" && echo 1 || true)
 run=${STATE:-/run/t3os}
 mkdir -p "$run"
 esc=$(printf '\033')
@@ -97,9 +99,17 @@ step)
     done
     echo
     if [ "$2" = 4 ]; then
-      text "Remove the USB drive when this screen goes black, not before. Then the PC downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      if [ -n "$netboot" ]; then
+        text "The PC restarts from its disk. Then it downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      else
+        text "Remove the USB drive when this screen goes black, not before. Then the PC downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      fi
     else
-      text "This takes about 5 minutes. Leave the USB drive in, and do not turn the PC off."
+      if [ -n "$netboot" ]; then
+        text "This takes about 5 minutes. Leave the network cable in, and do not turn the PC off."
+      else
+        text "This takes about 5 minutes. Leave the USB drive in, and do not turn the PC off."
+      fi
     fi
     printf '\n  %s\n' "${gray}The log is on Alt+F1, and Alt+F8 comes back here.$off"
   } | show

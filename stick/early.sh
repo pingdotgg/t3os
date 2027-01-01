@@ -15,6 +15,13 @@ stop() { # <code> <title> <what is wrong> [<what to do>]...
   exit 1
 }
 describe() { echo "/dev/$1 ($(lsblk -dno SIZE,MODEL "/dev/$1" | awk '{ $1 = $1; print }'))"; }
+cmdline=$(cat /proc/cmdline)
+# A network install (PXE) has url= on the kernel line: no USB drive to take out.
+if printf '%s\n' "$cmdline" | grep -Eq '(^|[[:space:]])url='; then
+  done_installing="If t3os just finished installing: start the PC from its disk (its boot menu, often F8, F11 or F12), not from the network. Or turn off network boot in the firmware setup."
+else
+  done_installing="If t3os just finished installing: remove the USB drive, and press Ctrl+Alt+Del."
+fi
 
 draw step 1
 udevadm settle -t 30 || true
@@ -56,7 +63,7 @@ $(for disk in $names; do describe "$disk"; done)" \
     "Start the installer again. Press the down arrow within 5 seconds, and pick ERASE."
 }
 
-if ! grep -Eq '(^| )t3os\.erase( |$)' /proc/cmdline; then
+if ! printf '%s\n' "$cmdline" | grep -Eq '(^| )t3os\.erase( |$)'; then
   # A whole-disk filesystem can have no partitions. Check both the device
   # tree and the signatures. A failed probe must stop the unattended install.
   for disk in $names; do
@@ -65,7 +72,7 @@ if ! grep -Eq '(^| )t3os\.erase( |$)' /proc/cmdline; then
     [ "$children" != "$disk" ] || [ -n "$signatures" ] || continue
     [ "$names" = "$target" ] || several DISKS-NOT-EMPTY "THIS PC HAS SEVERAL DISKS, AND ONE HAS DATA ON IT"
     stop DISK-NOT-EMPTY "THIS PC ALREADY HAS DATA ON ITS DISK" "$(describe "$disk") is not empty." \
-      "If t3os just finished installing: remove the USB drive, and press Ctrl+Alt+Del." \
+      "$done_installing" \
       "If you want to delete everything on this disk and install t3os: press Ctrl+Alt+Del. At the menu, press the down arrow within 5 seconds, and pick ERASE."
   done
 elif [ "$names" != "$target" ]; then
