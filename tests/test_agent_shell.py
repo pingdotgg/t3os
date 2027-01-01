@@ -1,8 +1,13 @@
 """Exercise both agent startup paths with a fake space and an X socket."""
 import json
+import os
+import shutil
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -111,3 +116,107 @@ class AgentShellTests(unittest.TestCase):
                             env -u DISPLAY T3OS_AGENT=codex CODEX_THREAD_ID=inner bash -c 'echo "${DISPLAY-unset}"'
                             """], text=True, stdin=subprocess.DEVNULL, env=env)
                         self.assertEqual(out.split(), [parent, "unset", ":380", nested])
+
+
+BIN = "/usr/local/lib/t3os/agent-bin"
+
+
+class ScopedPkillTests(unittest.TestCase):
+    def test_only_agent_shells_find_it(self):
+        def path(**env):
+            return subprocess.check_output(
+                ["bash", "-eu", "-c", '. "$HOOK"; . "$HOOK"; echo "$PATH"'], text=True,
+                env={"HOOK": str(ROOT / HOOK[1:]), "PATH": "/usr/bin:/bin", **env}).strip()
+        self.assertEqual(path(CODEX_THREAD_ID="one"), BIN + ":/usr/bin:/bin")
+        self.assertTrue(path(CODEX_THREAD_ID="one", PATH="/usr/bin:" + BIN).startswith(BIN + ":"))
+        self.assertEqual(path(), "/usr/bin:/bin")
+
+
+@unittest.skipUnless(sys.platform == "linux" and os.path.exists("/usr/bin/pkill"), "needs Linux and procps")
+class ScopedPkillProcessTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.spaces = Path(tmp.name, "spaces")
+        (self.spaces / "by-key").mkdir(parents=True)
+        self.wrapper = Path(tmp.name, "pkill")
+        self.wrapper.write_text((ROOT / BIN[1:] / "pkill").read_text().replace("/tmp/t3os-spaces", str(self.spaces)))
+        self.name = f"probe{os.getpid()}"
+
+    def start(self, **env):
+        child = subprocess.Popen([self.name, "60"], executable=shutil.which("sleep"), env=env)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        while self.name.encode() not in Path(f"/proc/{child.pid}/cmdline").read_bytes():
+            time.sleep(0.01)
+        return child
+
+    def pkill(self, *args, **env):
+        return subprocess.run([sys.executable, "-IS", str(self.wrapper), *args], env=env, capture_output=True, text=True)
+
+    def test_stops_only_processes_of_the_same_session(self):
+        for var in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+            with self.subTest(var=var):
+                other, mine, nobody = self.start(**{var: "two"}), self.start(**{var: "one"}), self.start()
+                done = self.pkill("-KILL", "-f", f"^{self.name}", **{var: "one"})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(mine.wait(5), -signal.SIGKILL)
+                self.assertIn("left 2 matching processes", done.stderr)
+                self.assertIn(f"/usr/bin/pkill -KILL -f '^{self.name}'", done.stderr)
+                done = self.pkill("-f", f"^{self.name}", **{var: "one"})
+                self.assertEqual(done.returncode, 1)
+                self.assertEqual([other.poll(), nobody.poll()], [None, None])
+                for child in (other, nobody):
+                    child.kill()
+                    child.wait()
+
+    def test_newest_means_the_newest_of_this_session(self):
+        me = {"CODEX_THREAD_ID": "one"}
+        old, new, other = self.start(**me), self.start(**me), self.start(CODEX_THREAD_ID="two")
+        self.assertEqual(self.pkill("-9", "-nf", f"^{self.name}", **me).returncode, 0)
+        self.assertEqual(new.wait(5), -signal.SIGKILL)
+        self.assertEqual([old.poll(), other.poll()], [None, None])
+        self.assertEqual(self.pkill("--signal=HUP", "-P", str(os.getpid()), "-f", f"^{self.name}", **me).returncode, 0)
+        self.assertEqual(old.wait(5), -signal.SIGHUP)
+
+    def test_stops_apps_on_the_screen_of_the_session(self):
+        # Chrome hides its environment, so the cgroup of the screen counts too.
+        fake = self.spaces.parent / "proc"
+        app = self.start()
+        (fake / str(app.pid)).mkdir(parents=True)
+        (fake / str(app.pid) / "cgroup").write_text("0::/t3os.slice/t3os-space.slice/t3os-space-7.slice/x.service\n")
+        self.wrapper.write_text(self.wrapper.read_text().replace('"/proc"', repr(str(fake))))
+        self.assertEqual(self.pkill("-f", f"^{self.name}", CODEX_THREAD_ID="one").returncode, 1)
+        (self.spaces / "by-key/one").write_text(":107\n")
+        self.assertEqual(self.pkill("-f", f"^{self.name}", CODEX_THREAD_ID="one").returncode, 0)
+        self.assertEqual(app.wait(5), -signal.SIGTERM)
+
+    def test_every_spelling_stays_in_the_session(self):
+        me, pattern = {"CODEX_THREAD_ID": "one"}, f"^{self.name} 60$"
+        other = self.start(CODEX_THREAD_ID="two")
+        for args in (("-f", "-KILL", pattern), (pattern, "-fx", "-9"), ("--full", "--signal", "kill", pattern),
+                     ("--ful", "-hup", "--", pattern), ("-fe", pattern), ("-cf", pattern), ("-RTMIN+2", "-f", pattern)):
+            with self.subTest(args=args):
+                mine = self.start(**me)
+                done = self.pkill(*args, **me)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertLess(mine.wait(5), 0)
+                if "-fe" in args:
+                    self.assertIn(f"killed (pid {mine.pid})", done.stdout)
+                if "-cf" in args:
+                    self.assertEqual(done.stdout, "1\n")
+        done = self.pkill("-q", "1", "-f", pattern, **me)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("/usr/bin/pkill -q 1", done.stderr)
+        self.assertIsNone(other.poll())
+
+    def test_other_forms_and_errors_are_those_of_pkill(self):
+        me = {"CODEX_THREAD_ID": "one"}
+        for args in ((), ("-f",), ("-f", "("), ("--version",)):
+            with self.subTest(args=args):
+                real = subprocess.run(["/usr/bin/pkill", *args], capture_output=True, text=True)
+                done = self.pkill(*args, **me)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (real.returncode, real.stdout, real.stderr))
+        child = self.start()
+        self.assertEqual(self.pkill("-f", f"^{self.name}").returncode, 0, "no session")
+        self.assertEqual(child.wait(5), -signal.SIGTERM)

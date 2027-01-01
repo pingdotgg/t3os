@@ -97,7 +97,7 @@ class FileTests(unittest.TestCase):
 
     def test_programs_are_executable_in_git(self):
         """late.sh sets the modes at the install, but an update takes them from Git (UPDATING.md)."""
-        for folder in ("usr/local/bin", "usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
+        for folder in ("usr/local/bin", "usr/local/sbin", "usr/local/lib/t3os/agent-bin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
             for path in (ROOT / folder).iterdir():
                 self.assertTrue(path.stat().st_mode & 0o100, path)
 

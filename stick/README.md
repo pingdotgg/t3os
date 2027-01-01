@@ -140,6 +140,10 @@ can use at most 6 GB of memory and 1 GB of swap for each screen.
   `SessionStart` hook for Claude Code. An explicit `DISPLAY` wins (for example
   from SSH or `xvfb-run`), except one inherited from an outer agent that started
   this one.
+- In an agent's shell, `pkill` stops only processes of the same session: those with its
+  session ID in their environment, and the apps on its screen. It says when it left
+  others running. `/usr/bin/pkill` reaches all of them, as before. Rare options such
+  as `-q` need that one.
 - A job in tmux belongs to no agent (`/etc/tmux.conf`). It still gets the `DISPLAY` of the
   shell that starts its tmux session, and then it ends with that screen.
 - Shells also get the variables of the T3 Code service, such as `T3CODE_HOME`. If an
@@ -283,6 +287,7 @@ The main files in `root/`:
 | `usr/local/bin/t3os-space` | The daemon for agent screens |
 | `usr/local/lib/t3os/desktop_mcp.py` | The `desktop` MCP server. It needs only Python |
 | `usr/local/lib/t3os/agent-shell.sh` | Gives each shell command the display of its session |
+| `usr/local/lib/t3os/agent-bin/pkill` | `pkill` for the processes of one agent session |
 | `etc/t3os/AGENTS.md` | What agents must know about the PC. Claude Code and Codex load it in each session |
 | `etc/t3os/firewall.nft` | The [firewall](../docs/security.md#the-firewall). `t3os-firewall.service` loads it before the network starts |
 | `etc/claude-code/managed-settings.json`, `etc/codex/hooks.json` | What runs when a session starts: `t3os update --notice`, and for Claude Code also `agent-shell.sh` |
