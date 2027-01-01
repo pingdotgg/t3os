@@ -128,10 +128,15 @@ failed)
   # The last line that says what is wrong, from our scripts and from the installer.
   # An error in the installer itself is only in its events: "subiquity/Install/install: <error>".
   # Indented events are the steps inside, and most of them only say what they do.
+  # When udevadm settle fails, curtin can print the whole apt configuration instead
+  # of the cause. Keep that command's exit code without showing arbitrary arguments.
   # shellcheck disable=SC2046 # one -t for each part of the installer
   reason=$({ [ -n "${LOG:-}" ] && cat "$LOG" || journalctl -b -o cat $(journalctl -b -F SYSLOG_IDENTIFIER |
     sed -nE 's/^((subiquity_echo|subiquity_event|subiquity_log|curtin_log)\..*)/-t \1/p'); } 2>/dev/null |
     sed -E '/^ +subiquity\//d; s|^subiquity/[^ ]*||' |
+    awk -v cmd="Command: ['udevadm', 'settle']" '
+      settle && /^ *Exit code: +-?[1-9][0-9]* *$/ { print "udevadm settle failed (exit " $3 ")" }
+      { print; sub(/^ +/, ""); settle = ($0 == cmd) }' |
     grep -vE "^ *(\+|start:|finish:|running |raise |Command: |Exit code|Reason: |Stdout: |mdadm: |An error occurred)" |
     grep -vE "returned non-zero|Command execution failure|Unexpected error while running|Stderr: *('')?$|^ *Traceback|before retry|dmesg\(1\)" |
     grep -iE 'error|fail|cannot|can.t|unable|not |no such|no space|denied|missing|invalid' | tail -n 1 |
