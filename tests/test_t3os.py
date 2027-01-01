@@ -417,6 +417,29 @@ class UpdateTests(CommandTests):
         self.assertIn("steps from 0.0.1", self.run_command("update")[1].splitlines())
         self.assertIn("advice from 0.0.1", self.run_command("guide", "catches")[1].splitlines())
 
+    def test_a_clone_can_be_ahead_of_the_release_with_the_same_version(self):
+        release = OLD._replace(commit="d" * 40)
+        self.publish(release)
+        before = self.history.read_bytes()
+        code, out = self.run_command("update")
+        self.assertEqual(code, 0, out)
+        self.assertIn("same version from another commit", out)
+        self.assertNotIn("NEW=", out)
+        self.assertNotIn("steps from", out)
+        for args in ((), (release.commit,)):
+            with self.subTest(args=args):
+                code, out = self.run_command("update", "start", *args)
+                self.assertEqual(code, 1, out)
+                self.assertEqual(self.history.read_bytes(), before)
+
+    def test_a_withdrawn_update_does_not_offer_to_take_a_clone_back(self):
+        self.publish(NEW)
+        self.assertEqual(self.run_command("update", "start", NEW.commit)[0], 0)
+        self.publish(OLD._replace(commit="d" * 40))
+        _, out = self.run_command("update")
+        self.assertIn("UNFINISHED UPDATE to 0.0.2", out)
+        self.assertNotIn("NEW=", out)
+
     def test_start_checks_the_commit_that_the_agent_reviewed(self):
         self.publish(NEW)
         self.assertIn(f"NEW={NEW.commit}", self.run_command("update")[1])

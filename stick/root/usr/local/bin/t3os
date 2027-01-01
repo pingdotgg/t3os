@@ -624,8 +624,9 @@ def update(args: argparse.Namespace) -> None:
                        "Nothing was recorded. Run t3os update again and review the changes.")
         if newest.commit == now.get("commit"):
             raise Stop(f"This PC already runs {newest}. Nothing was recorded.")
-        if number(newest.version) < number(now.get("version")):
-            raise Stop(f"{newest} is older than this PC. Nothing was recorded.")
+        # A clone of main can be ahead of the release with the same number.
+        if number(newest.version) <= number(now.get("version")):
+            raise Stop(f"{newest} is not newer than this PC. Nothing was recorded.")
         line = {"kind": "update-started", "target": newest._asdict()}
     elif not start:
         raise Stop("No update is open. Run t3os update and follow the instructions.")
@@ -689,11 +690,13 @@ def show_update(entries: List[dict]) -> None:
         print(f"UNFINISHED UPDATE to {label(entry.get('target') or {})}, started {entry.get('time')} by {entry.get('by')}.")
     if tried:  # without the reason of a stop: it can have private text, and people post this output
         print(f"Files from it can be on this PC. The end of {HISTORY} says what was done.")
-    if newest and ((newest.commit == now.get("commit") and not start)
-                   or number(newest.version) < number(now.get("version"))):
-        # A release can have been withdrawn even when there is nothing to install.
-        prune_guides(newest, keep_older=True)
-        return
+    if newest:
+        mine, latest = number(now.get("version")), number(newest.version)
+        same_commit = newest.commit == now.get("commit")
+        if latest < mine or (latest == mine and not same_commit) or (same_commit and not start):
+            # A release can have been withdrawn even when there is nothing to install.
+            prune_guides(newest, keep_older=True)
+            return
     copy, note = newest_copy(newest)
     text = copy.read("UPDATING.md")
     if not text:
