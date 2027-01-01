@@ -149,6 +149,21 @@ def folder() -> str:
         return path if os.path.isdir(path) else "/"
 
 
+def session_key() -> str:
+    """The session ID that the shells have. After /clear, /resume and `claude -p --continue` it is not
+    the one in our variable: Claude Code keeps this server when the session changes. Its file says it."""
+    if "CLAUDE_CODE_SESSION_ID" in os.environ:  # not for Codex: a killed Claude Code can have had its PID
+        config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+        try:
+            with open(f"{config}/sessions/{os.getppid()}.json", encoding="utf-8") as f:
+                key = json.load(f)["sessionId"]
+            if re.fullmatch(r"[A-Za-z0-9-]{1,64}", key):
+                session["key"] = key  # stays when the file cannot be read later
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return session["key"]
+
+
 def display() -> str:
     """This session's display. Creates its space on first use."""
     if SHARED_DISPLAY:
@@ -160,6 +175,10 @@ def display() -> str:
             # connection deletes what is left of it; make a new one.
             drop()
             session["lost_screen"] = True
+        if session["key"] != session_key():
+            drop()  # another session now. This screen waits for its own session
+            session.pop("lost_screen", None)
+            notices.clear()
         if "display" not in space:
             with open(f"/proc/{os.getppid()}/comm") as f:
                 agent = f.read().strip()
