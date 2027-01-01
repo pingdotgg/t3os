@@ -601,14 +601,16 @@ export -f tailscale
                 config.write_text(text)
                 subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
                 before, after = tomllib.loads(text), tomllib.loads(config.read_text())
-                self.assertEqual(after["mcp_servers"].pop("desktop")["default_tools_approval_mode"], "approve")
+                desktop = after["mcp_servers"].pop("desktop")
+                self.assertEqual((desktop["default_tools_approval_mode"], desktop["env_vars"]), ("approve", ["T3OS_DISPLAY"]))
                 before["mcp_servers"].pop("desktop", None)
                 self.assertEqual(after, before)
         # Codex could not read these after the change, so they stay as they are.
         for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n',
                      'instructions = """\n[mcp_servers.desktop]\n"""\n',
                      'instructions = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\ncommand = "x"\n',
-                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
+                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n",
+                     '[mcp_servers.desktop.env]\nA = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
                 config = Path(home) / ".codex/config.toml"
                 config.parent.mkdir()
