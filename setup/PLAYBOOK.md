@@ -354,11 +354,13 @@ disks that they want to keep, or turn them off in the firmware setup. Before
 anyone connects a disk with an older Ubuntu again, read
 [this catch](../README.md#the-pc-does-not-start-with-a-disk-from-an-older-ubuntu).
 
-**The box's screen has one colored bar.** Pink: it works, wait. Yellow: nothing broke, but
-the user has to do something, and the screen says what. Red: something broke. Yellow and red
-screens end with a code such as `DISK-NOT-EMPTY`. Ask for a photo of them. `stick/screen.sh`
-and `stick/early.sh` have each code. Before the t3os screen appears, boot messages are on
-Alt+F9; after that, the full log is on Alt+F1.
+**The box's screen has one colored bar.** Pink: it works, wait. Green: it is ready. Yellow: the
+user has to do something, and the screen says what. In first boot, yellow can also mean that a
+step failed and tries again by itself (wait 15 minutes), or that the PC works but something is
+missing. Red: something broke. Ask for a photo of yellow and red screens. In the installer they
+end with a code such as `DISK-NOT-EMPTY`: `stick/screen.sh` and `stick/early.sh` have each code.
+First boot has no codes: `stick/root/usr/local/lib/t3os/console` has its screens. Before the
+t3os screen appears, boot messages are on Alt+F9; after that, the full log is on Alt+F1.
 
 Guide the user one step at a time:
 
