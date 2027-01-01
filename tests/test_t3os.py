@@ -716,6 +716,27 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(clean("/home/octocat/.t3/projects/shop/a.ts:3 ~/.t3/scratch/2026-12-30-my-tax-1a/x.py ~/.t3/runtime/a.log"),
                          "~/.t3/projects/[redacted]:3 ~/.t3/scratch/[redacted] ~/.t3/runtime/a.log")
 
+    def test_mask_hides_a_project_name_with_spaces(self):
+        clean = doctor.masker("box", {"attic"}, "octocat")
+        for text, hidden in (
+                ("open '/home/octocat/Code/Client Payroll/a.ts' failed", "open '~/Code/[redacted]' failed"),
+                ('File "~/Code/Ann\'s Tax (2026)/a.py", line 3', 'File "~/Code/[redacted]", line 3'),
+                ("at run (~/.t3/projects/Client Payroll/b.js:12:5) ok", "at run (~/.t3/projects/[redacted]:12:5) ok"),
+                ('{"cwd":"~/src/my shop","x":"y z"}', '{"cwd":"~/src/[redacted]","x":"y z"}'),
+                (r'{"text":"open \"~/Code/my shop/a.ts\" failed"}', r'{"text":"open \"~/Code/[redacted]\" failed"}'),
+                ("Cannot open `~/Code/Client Payroll`. Try `npm install`.", "Cannot open `~/Code/[redacted]`. Try `npm install`."),
+                # What stands behind the path stays readable.
+                ("'~/Code/shop/a.py' and 'x y'", "'~/Code/[redacted]' and 'x y'"),
+                ('bash -c "~/Code/shop/build.sh --verbose && npm test"', 'bash -c "~/Code/[redacted] --verbose && npm test"'),
+                ("(~/Code/shop/a.ts:12:5 and ~/Code/bar/b.ts:7:4)", "(~/Code/[redacted]:12:5 and ~/Code/[redacted]:7:4)"),
+                ("(~/Code/shop) failed (worker:12)", "(~/Code/[redacted]) failed (worker:12)"),
+                ("don't open ~/Code/shop/a.ts, it's old", "don't open ~/Code/[redacted], it's old"),
+                # Without both quotes the rule for one word still counts.
+                ("open '~/Code/Client Payroll", "open '~/Code/[redacted] Payroll"),
+                ("open ~/Code/shop`\U0001f680/a failed", "open ~/Code/[redacted] failed"),
+                (r"open ~/Code/client\--- failed", "open ~/Code/[redacted] failed")):
+            self.assertEqual(clean(text), hidden)
+
     def test_mask_hides_the_user_in_the_name_of_a_mount(self):
         for user, unit in (("octocat", "octocat"), ("ann-smith", r"ann\x2dsmith"), ("ann_s", "ann_s")):
             clean = doctor.masker("box", {"attic"}, user)
