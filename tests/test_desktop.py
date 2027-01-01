@@ -892,9 +892,10 @@ class SweepTests(unittest.TestCase):
             script = Path(tmp, "script")
             script.write_text('echo $$; shift; if [ $# -gt 0 ]; then "${0%/*}/$1" "$0" "$@"; else read -r _; fi; :\n')
             long = "a" + "\N{CJK UNIFIED IDEOGRAPH-684C}" * 6  # Linux cuts it inside a letter
-            for name in ("codex", "app", "timeout", "tmux: server", long):
+            for name in ("codex", "opencode", "app", "timeout", "tmux: server", long):
                 shutil.copy(shutil.which("bash"), Path(tmp, name))
-            for names in (["codex", "app"], ["app", "codex"], ["timeout"], ["tmux: server", "app"], [long]):
+            for names in (["codex", "app"], ["opencode", "app"], ["app", "codex"], ["timeout"],
+                          ["tmux: server", "app"], [long]):
                 process = subprocess.Popen([Path(tmp, names[0]), script, *names], stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, text=True, env={"DISPLAY": space.display(n)})
                 self.addCleanup(process.communicate)  # ends them all, because the last one reads
