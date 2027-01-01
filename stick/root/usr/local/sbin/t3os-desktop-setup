@@ -39,20 +39,26 @@ sed -e 's|<name>Clearlooks</name>|<name>t3os</name>|' -e 's|<titleLayout>.*</tit
 # Dark apps, see 90_t3os.gschema.override and /etc/gtk-3.0/settings.ini.
 "$(command -v glib-compile-schemas || ls /usr/lib/*/glib-2.0/glib-compile-schemas)" /usr/share/glib-2.0/schemas
 # Claude Code loads the manifest as managed memory. Codex has no file for
-# that, so its managed config gets a copy, with the same shell hook as
-# /etc/claude-code/managed-settings.json (and no shell snapshot, which would
-# undo the hook). Run this again after editing it.
+# that, so its requirements.toml gets a copy. Its managed config gets the same
+# shell hook as /etc/claude-code/managed-settings.json (and no shell snapshot,
+# which would undo the hook). Run this again after editing it.
 mkdir -p /etc/claude-code /etc/codex
 ln -sfn /etc/t3os/AGENTS.md /etc/claude-code/CLAUDE.md
 python3 - <<'PY'
-import json
+import json, os
 manifest = open("/etc/t3os/AGENTS.md", encoding="utf-8").read()
 # TOML rejects a raw DEL, the one control character ensure_ascii=False leaves as-is.
 instructions = json.dumps(manifest, ensure_ascii=False).replace("\x7f", "\\u007f")
+header = ("# Written by t3os-desktop-setup from /etc/t3os/AGENTS.md. Applies to every\n"
+          "# Codex session on this box, on top of ~/.codex/config.toml.\n")
+# developer_instructions in managed_config.toml replaces the user's own. Codex adds this one to them.
+# A requirements.toml that is not ours stays as it is, and then the notes go in the old place.
+requirements = "/etc/codex/requirements.toml"
+ours = not os.path.lexists(requirements) or open(requirements, encoding="utf-8").read().startswith(header)
+if ours:
+    open(requirements, "w", encoding="utf-8").write(f"{header}additional_developer_instructions = {instructions}\n")
 open("/etc/codex/managed_config.toml", "w", encoding="utf-8").write(
-    "# Written by t3os-desktop-setup from /etc/t3os/AGENTS.md. Applies to every\n"
-    "# Codex session on this box, on top of ~/.codex/config.toml.\n"
-    f"developer_instructions = {instructions}\n\n"
+    header + ("" if ours else f"developer_instructions = {instructions}\n") + "\n"
     "# A snapshot can restore the initial DISPLAY after BASH_ENV runs.\n"
     "[features]\nshell_snapshot = false\n\n"
     "[shell_environment_policy.set]\n"
