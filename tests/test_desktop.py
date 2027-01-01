@@ -241,6 +241,12 @@ systemctl() {
                 else:
                     self.assertIn('\nadditional_developer_instructions = "new notes"\n', requirements)
                     self.assertNotIn("developer_instructions", managed)
+                    with open(codex / "requirements.toml", "a") as file:
+                        file.write('allowed_sandbox_modes = ["read-only"]\n')
+                    Path(tmp, "etc/t3os/AGENTS.md").write_text("newest notes")
+                    subprocess.run([sys.executable, "-c", script], cwd=tmp, check=True)
+                    self.assertEqual((codex / "requirements.toml").read_text(), requirements.replace(
+                        "new notes", "newest notes") + 'allowed_sandbox_modes = ["read-only"]\n')
                 self.assertIn('T3OS_AGENT = "codex"', managed)
 
     def test_setup_does_not_take_our_chrome_wrapper_for_chrome(self):

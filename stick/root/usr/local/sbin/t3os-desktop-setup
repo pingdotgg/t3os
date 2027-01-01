@@ -45,7 +45,7 @@ sed -e 's|<name>Clearlooks</name>|<name>t3os</name>|' -e 's|<titleLayout>.*</tit
 mkdir -p /etc/claude-code /etc/codex
 ln -sfn /etc/t3os/AGENTS.md /etc/claude-code/CLAUDE.md
 python3 - <<'PY'
-import json, os
+import json, os, re
 manifest = open("/etc/t3os/AGENTS.md", encoding="utf-8").read()
 # TOML rejects a raw DEL, the one control character ensure_ascii=False leaves as-is.
 instructions = json.dumps(manifest, ensure_ascii=False).replace("\x7f", "\\u007f")
@@ -53,10 +53,14 @@ header = ("# Written by t3os-desktop-setup from /etc/t3os/AGENTS.md. Applies to 
           "# Codex session on this box, on top of ~/.codex/config.toml.\n")
 # developer_instructions in managed_config.toml replaces the user's own. Codex adds this one to them.
 # A requirements.toml that is not ours stays as it is, and then the notes go in the old place.
+# In ours, only the notes change, because an administrator can add settings there.
 requirements = "/etc/codex/requirements.toml"
-ours = not os.path.lexists(requirements) or open(requirements, encoding="utf-8").read().startswith(header)
+old = open(requirements, encoding="utf-8").read() if os.path.lexists(requirements) else header
+ours = old.startswith(header)
 if ours:
-    open(requirements, "w", encoding="utf-8").write(f"{header}additional_developer_instructions = {instructions}\n")
+    rest = re.sub(r"^additional_developer_instructions = .*\n?", "", old[len(header):], flags=re.M)
+    open(requirements, "w", encoding="utf-8").write(
+        f"{header}additional_developer_instructions = {instructions}\n{rest}")
 open("/etc/codex/managed_config.toml", "w", encoding="utf-8").write(
     header + ("" if ours else f"developer_instructions = {instructions}\n") + "\n"
     "# A snapshot can restore the initial DISPLAY after BASH_ENV runs.\n"
