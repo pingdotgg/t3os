@@ -102,7 +102,7 @@ class CommandTests(unittest.TestCase):
         for patch in (mock.patch.multiple(
                 t3os, RELEASES=base + "/releases", REPO=base, INTAKE=base + "/v2/events", HISTORY=self.history,
                 RELEASE_TEXT=self.tmp / "none", GUIDE=self.tmp / "guide", DOCTOR=ROOT / "bin/t3os-doctor",
-                WIFI=self.tmp / "wifi.yaml", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts",
+                WIFI=self.tmp / "wifi.yaml", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts", VOLUMES=[],
                 failed_checks=lambda: ["screen.browser"]),
                 mock.patch.dict(os.environ, {"PATH": f"{fake}:{os.environ['PATH']}", "CLAUDECODE": "1"})):
             patch.start()

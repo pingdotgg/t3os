@@ -31,6 +31,7 @@ import os
 import pwd
 import re
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -56,6 +57,13 @@ DOCTOR = Path("/usr/local/bin/t3os-doctor")
 WIFI = Path("/etc/t3os/wifi.yaml")
 CACHE = Path.home() / ".cache/t3os"
 DRAFTS = Path.home() / ".local/state/t3os/feedback"
+T3_HOME = os.environ.get("T3CODE_HOME", "")
+T3_HOME = T3_HOME if T3_HOME.startswith("/") else str(Path.home() / ".t3")
+# (path, name, what to look at) of the volumes that can fill up. The first path on a volume names it.
+VOLUMES = [("/", "/", "/tmp, /var/log, /var/cache and /var/lib/docker"),
+           ("/home", "/home", "/home/.tmp, ~/.cache, ~/.t3/worktrees and ~/Code"),
+           (T3_HOME + "/userdata", "T3 Code's data", T3_HOME + "/userdata and " + T3_HOME + "/runtime"),
+           (T3_HOME, "T3 Code's data", T3_HOME)]
 
 KINDS = ("bug", "confusing", "missing_capability", "wrong_docs", "other")
 AREAS = ("install", "update", "kernel", "network", "screens", "browser", "disk", "tools", "guide", "other")
@@ -604,7 +612,7 @@ def update(args: argparse.Namespace) -> None:
             notice_state(told=time.time())
         except OSError as error:
             raise Stop(f"Could not save this, so new sessions can repeat the notice: {error}")
-        print("Saved. New sessions get no notice about updates for a day.")
+        print("Saved. New sessions get no notice for a day.")
         return
     if not entries:
         raise Stop(f"There is no record in {HISTORY}. UPDATING.md says how to start one: t3os update")
@@ -746,14 +754,38 @@ def recent(when) -> bool:
     return isinstance(when, float) and 0 <= time.time() - when < 86400
 
 
+def disk_notice(then: str) -> None:
+    """One line when a volume is 80% full or more. The same sum and limit as limits_disk in t3os-doctor."""
+    seen, full = set(), []
+    for path, name, look in VOLUMES:
+        with contextlib.suppress(OSError, ZeroDivisionError):
+            device = os.stat(path).st_dev
+            if device in seen:
+                continue
+            seen.add(device)
+            usage = shutil.disk_usage(path)
+            used = 100 - usage.free / usage.total * 100
+            if used >= 80:
+                full.append(f"{name} is {used:.0f}% full, {usage.free / 1e9:.0f} GB free (look at {look})")
+    if full:
+        print(f"t3os: low disk space: {'; '.join(full)}. Tell your user in one line, and ask before you delete "
+              f"anything. {then}")
+
+
 def notice(entries: List[dict]) -> None:
     """One line for a new session when there is news. It asks GitHub once a day, and is silent for a
     day after an agent told the user. T3 Code also starts sessions that have no tools and no user, so
     a session that only got the line does not count."""
     state = notice_state()
+    then = "Then run: t3os update told. If you cannot run commands, ignore this."
     if not recent(state.get("asked")):
-        # Saved before the request, so an outage costs one wait a day, in one session.
-        state = notice_state(asked=time.time(), newest=None)
+        try:
+            # Saved before the request, so an outage costs one wait a day, in one session.
+            state = notice_state(asked=time.time(), newest=None)
+        except OSError:
+            if not recent(state.get("told")):
+                disk_notice(then)  # a full /home also stops this write
+            raise
         newest = newest_release()
         if newest:
             state = notice_state(newest=list(newest))
@@ -764,7 +796,7 @@ def notice(entries: List[dict]) -> None:
         return
     declined = [(e.get("target") or {}).get("version") for e in entries if e.get("kind") == "update-declined"]
     version = (state.get("newest") or [None])[0]
-    then = "Then run: t3os update told. If you cannot run commands, ignore this."
+    disk_notice(then)
     if start:
         print(f"t3os: an update to {label(start.get('target') or {})} started on {start.get('time')} and has no end. "
               f"Details: t3os info. If your user knows nothing about it, tell them in one line. {then}")
