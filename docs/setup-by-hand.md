@@ -13,7 +13,7 @@ First install the tools that you need:
 - **Mac:** run `xcode-select --install`, and then `brew install xorriso` with
   [Homebrew](https://brew.sh).
 - **Ubuntu or Debian:** run `sudo apt install python3 curl xorriso`.
-- **Fedora:** run `sudo dnf install xorriso`.
+- **Fedora:** run `sudo dnf install gawk xorriso`.
 - **Arch:** run `sudo pacman -S libisoburn`.
 
 Then get t3os:

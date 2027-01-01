@@ -41,7 +41,7 @@
 # the Tailscale key, the console password hash, and the SSH host key, so keep the stick
 # private. .cache/ stays out of git.
 # EXTRA_CMDLINE adds kernel flags, for example console=ttyS0 for a VM test.
-# Needs xorriso, curl, ssh-keygen, and python3. Works on macOS and Linux.
+# Needs awk, xorriso, curl, ssh-keygen, and python3. Works on macOS and Linux.
 set -euo pipefail
 # The installer reads UTF-8, so Python does too, whatever the settings of this computer say.
 export PYTHONUTF8=1
@@ -114,12 +114,12 @@ fetch_iso() {
   [[ -n ${BASE_ISO:-} ]] && return
   # Name every missing tool now, not after a 3 GB download.
   local tool missing=
-  for tool in curl python3 ssh-keygen xorriso; do
+  for tool in curl python3 ssh-keygen xorriso awk; do
     command -v "$tool" >/dev/null || missing+=" $tool"
   done
   [[ -z $missing ]] || fail "install these first:$missing
   macOS: brew install xorriso        Debian, Ubuntu, WSL: sudo apt install curl xorriso
-  Fedora: sudo dnf install xorriso   Arch: sudo pacman -S libisoburn"
+  Fedora: sudo dnf install gawk xorriso   Arch: sudo pacman -S libisoburn"
   mkdir -p "$cache"
   if [[ -s $base ]] && echo "$iso_sha256  $base" | check_sha 256 2>/dev/null; then return; fi
   local url=https://releases.ubuntu.com/26.04

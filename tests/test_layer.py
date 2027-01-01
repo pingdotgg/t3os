@@ -70,6 +70,16 @@ class LayerTests(unittest.TestCase):
         log = self.tmp / "urls"
         return log.read_text().split() if log.exists() else []
 
+    def test_missing_awk_stops_before_the_iso_download(self):
+        for tool in ("bash", "dirname", "sed", "find", "cat", "python3", "ssh-keygen", "mkdir"):
+            (self.tmp / "path" / tool).symlink_to(shutil.which(tool))
+        (self.cache / "ubuntu-26.04-live-server-amd64.iso").unlink()
+        result = self.build("fetch", PATH=str(self.tmp / "path"))
+        self.assertEqual(self.urls(), [])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("install these first: awk", result.stderr)
+        self.assertIn("gawk", result.stderr)
+
     def test_a_release_downloads_its_own_layer_once(self):
         self.release()
         for _ in range(2):
