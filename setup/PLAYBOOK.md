@@ -468,9 +468,16 @@ box's services. Run the rest in parallel.
   It opens the browser.
 - **GitHub, without `gh` on this machine:** run
   `ssh <name> gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --scopes admin:public_key --web`
-  in the background. Show the user the code and the URL it prints. Then make a key
-  on the box with `ssh-keygen -t ed25519`, add it with `gh ssh-key add`, and set
-  `git config --global user.name` and `user.email` there.
+  in the background. Show the user the code and the URL it prints. Then add GitHub's host
+  keys and a key of the box. Without the host keys, Git over SSH stops with
+  `Host key verification failed`:
+
+      ssh <name> 'set -e
+        ssh-keygen -F github.com >/dev/null 2>&1 || gh api meta --jq ".ssh_keys[] | \"github.com \" + ." >>~/.ssh/known_hosts
+        test -e ~/.ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+        gh ssh-key add ~/.ssh/id_ed25519.pub'
+
+  Then set `git config --global user.name` and `user.email` there.
 - **Claude Code,** if in the plan (otherwise leave it unsigned in). This merges a JSON object from stdin into `env` in
   the box's `~/.claude/settings.json`. Values never appear in a command:
 

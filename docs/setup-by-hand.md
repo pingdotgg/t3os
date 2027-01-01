@@ -166,9 +166,11 @@ security settings (or workspace permissions), or run
 `ssh -L 1455:localhost:1455 t3os codex login` and open the link it prints on this
 computer. Do not copy `~/.codex/auth.json` from another computer.
 
-If you use GitHub, also set the name for your commits:
+If you use GitHub, also add its host keys, or an agent's Git over SSH stops with
+`Host key verification failed`. Then set the name for your commits:
 
 ```sh
+ssh t3os 'ssh-keygen -F github.com >/dev/null 2>&1 || gh api meta --jq ".ssh_keys[] | \"github.com \" + ." >>~/.ssh/known_hosts'
 ssh t3os 'git config --global user.name "Your Name"; git config --global user.email you@example.com'
 ```
 

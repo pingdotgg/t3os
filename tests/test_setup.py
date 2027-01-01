@@ -14,6 +14,27 @@ from pathlib import Path
 STICK = Path(__file__).resolve().parents[1] / "stick"
 
 
+class GitHubByHandTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "needs ssh-keygen")
+    def test_the_box_gets_the_host_keys_of_github_without_gh_here(self):
+        # The real `ssh-keygen -F` reads the known_hosts of the account, not of $HOME.
+        stubs = r"""gh() { [[ $1 != api ]] || printf 'github.com ssh-ed25519 %s\n' AAAA BBBB; [[ $1 != ssh-key ]] || cat "$3" >>uploads; }
+ssh-keygen() { if [[ $1 == -F ]]; then grep -q "^$2 " .ssh/known_hosts 2>/dev/null; else command ssh-keygen "$@"; fi; }
+cd; """
+        for path, pattern in (("setup/PLAYBOOK.md", r"^      ssh <name> '(set -e\n.*?github\.com.*?)'$"),
+                              ("docs/setup-by-hand.md", r"^ssh t3os '(ssh-keygen .*?)'$")):
+            command = re.search(pattern, (STICK.parent / path).read_text(encoding="utf-8"), re.M | re.S)[1]
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, ".ssh").mkdir()
+                for _ in range(2):  # an agent can run it again
+                    subprocess.run(["bash", "-c", stubs + command], env={"HOME": tmp, "PATH": os.environ["PATH"]},
+                                   stdin=subprocess.DEVNULL, check=True)
+                self.assertEqual(Path(tmp, ".ssh/known_hosts").read_text(),
+                                 "github.com ssh-ed25519 AAAA\ngithub.com ssh-ed25519 BBBB\n")
+                if path == "setup/PLAYBOOK.md":
+                    self.assertEqual(len(set(Path(tmp, "uploads").read_text().splitlines())), 1)
+
+
 class FlashTests(unittest.TestCase):
     def flash(self, scenario, expected="USB 16G", built=False, system="Linux"):
         # No system binaries in PATH. The fake block device is an ordinary file.
