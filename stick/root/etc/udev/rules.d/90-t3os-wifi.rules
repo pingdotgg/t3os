@@ -1,0 +1,3 @@
+# A Wi-Fi card can appear after the boot service has run. If udev renames it,
+# systemd sees it as ready on move. Leave a card that is already set up alone.
+ACTION=="add|move", SUBSYSTEM=="net", KERNEL=="wl*", TEST!="/etc/netplan/61-t3os-wifi.yaml", ENV{SYSTEMD_WANTS}+="t3os-wifi.service"

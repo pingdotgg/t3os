@@ -184,6 +184,36 @@ PATH=/nonexistent
 
 
 class NetworkTests(unittest.TestCase):
+    def test_a_late_wifi_card_requests_setup_even_after_a_rename(self):
+        # Real udev rules, with a private network, device database and settings.
+        isolate = ["unshare", "-Urnm"]
+        if not all(map(shutil.which, ("udevadm", "unshare", "ip", "mount"))) or \
+                subprocess.run(isolate + ["mount", "-t", "sysfs", "sysfs", "/sys"], capture_output=True).returncode:
+            self.skipTest("needs Linux with udev and user namespaces")
+        script = """
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /etc
+mkdir -p /etc/udev/rules.d /etc/netplan
+cp "$1"/*.rules /etc/udev/rules.d/
+ip link add wlan0 type veth peer name eth0
+event() {
+    props=$(udevadm test --action="$1" "/sys/class/net/$2" 2>/dev/null)
+    case "$props" in *SYSTEMD_WANTS=*t3os-wifi.service*) echo "$1 $2" ;; esac
+}
+event add eth0
+event add wlan0
+ip link set wlan0 name wlx123
+event move wlx123
+event change wlx123
+touch /etc/netplan/61-t3os-wifi.yaml
+event add wlx123
+event move wlx123
+"""
+        rules = STICK / "root/etc/udev/rules.d"
+        out = subprocess.check_output(isolate + ["sh", "-ec", script, "sh", rules], text=True)
+        self.assertEqual(out.splitlines(), ["add wlan0", "move wlx123"])
+
     def test_bad_wifi_never_reaches_netplan_at_boot(self):
         script = (STICK / "root/usr/local/sbin/t3os-wifi").read_text()
         script = script.replace("/sys/class/", "./").replace("/etc/t3os/", "./")
