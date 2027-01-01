@@ -194,7 +194,9 @@ def told(text: str = "ok") -> str:
 
 def run(*args: str, timeout: float = 30) -> bytes:
     """Runs a command on this session's screen and returns its stdout."""
-    out = subprocess.run(args, env={**os.environ, "DISPLAY": display()}, capture_output=True, timeout=timeout)
+    # xdotool reads text with the C library locale, which falls back to ASCII if SSH sent one this PC does not have.
+    out = subprocess.run(args, env={**os.environ, "DISPLAY": display(), "LC_ALL": "C.UTF-8"},
+                         capture_output=True, timeout=timeout)
     if out.returncode != 0:
         raise RuntimeError(out.stderr.decode(errors="replace").strip() or f"{args[0]} failed")
     # xdotool warns on both press and release but exits 0 and sends the other keys.

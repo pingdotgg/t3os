@@ -330,6 +330,15 @@ class DesktopMcpTests(unittest.TestCase):
             server.type_text("one\ntwo\r\n\nfour")
         self.assertEqual(typed, ["one\rtwo\r\rfour"])  # GTK ignores the Linefeed that xdotool makes of \n
 
+    def test_run_uses_a_utf8_locale_for_xdotool(self):
+        server = load_server()
+        server.SHARED_DISPLAY = ":101"
+        with mock.patch.dict(os.environ, {"LC_ALL": "de_DE.UTF-8", "LANG": "de_DE.UTF-8"}), \
+                mock.patch.object(subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 0, b"", b"")
+            server.type_text("café")
+        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C.UTF-8")
+
     def test_key_reports_a_name_xdotool_ignored_even_when_it_exits_zero(self):
         server = load_server()
         server.SHARED_DISPLAY = ":101"
