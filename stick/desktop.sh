@@ -135,8 +135,8 @@ def split(text):
     servers = config.pop("mcp_servers", {})
     return servers.pop("desktop", {}), servers, config
 # A header in a long text can mislead the lines above. So save only if no other setting changed.
-if split(s)[1:] != split(old)[1:] or "default_tools_approval_mode" not in split(s)[0]:
-    sys.exit(f'{p} is unusual, so it stays as it is. Add default_tools_approval_mode = "approve" to its desktop server')
+if split(s)[1:] != split(old)[1:] or not {"default_tools_approval_mode", "env_vars"} <= split(s)[0].keys():
+    sys.exit(f'{p} is unusual, so it stays as it is. Add default_tools_approval_mode = "approve" and env_vars = ["T3OS_DISPLAY"] to its desktop server')
 p.write_text(s)
 PY
 

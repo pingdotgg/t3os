@@ -609,7 +609,8 @@ export -f tailscale
         for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n',
                      'instructions = """\n[mcp_servers.desktop]\n"""\n',
                      'instructions = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\ncommand = "x"\n',
-                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
+                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n",
+                     '[mcp_servers.desktop.env]\nA = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
                 config = Path(home) / ".codex/config.toml"
                 config.parent.mkdir()
