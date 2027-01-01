@@ -31,10 +31,14 @@ if [[ $(uname -s) == Darwin ]]; then
   ifc=$(route -n get default 2>/dev/null | awk '/interface:/ { print $2 }') || true
   me=$(ipconfig getifaddr "${ifc:-en0}" 2>/dev/null || true)
 else
-  me=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }') || true
+  # A VPN can take the route to the internet, so ask for the route to the router instead.
+  routers=$(ip -4 route show default 2>/dev/null | awk '$2 == "via" && $3 ~ /^[0-9.]+$/ { print $3 }') || true
+  me=$(for to in ${routers:-1.1.1.1}; do ip -4 route get "$to" 2>/dev/null; done |
+    awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }') || true
 fi
 if [[ -n ${me:-} ]]; then
-  seq 1 254 | sed "s/^/${me%.*}./" | grep -vxF "$me" | sed 's/$/ lan/' >>"$tmp/candidates"
+  for ip in $me; do seq 1 254 | sed "s/^/${ip%.*}./"; done |
+    grep -vxF "$me" | sed 's/$/ lan/' >>"$tmp/candidates"
 fi
 [[ -s $tmp/candidates ]] || { echo "find: this machine has no network" >&2; exit 1; }
 

@@ -11,7 +11,14 @@ MOCKS = {
     "uname": 'echo "$SYSTEM"',
     "tailscale": """echo '{"Peer":{"a":{"Online":true,"HostName":"box","TailscaleIPs":["198.51.100.8"]}}}'""",
     # Linux asks ip for the route. A Mac asks route for the interface and ipconfig for its address.
-    "ip": '[ "$ROUTE" = yes ] || exit 2\necho "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.2"',
+    # With a VPN for all traffic, only the route to the router has the address in the LAN.
+    "ip": """[ "$ROUTE" != no ] || exit 2
+case "$ROUTE $*" in
+  *" show default") [ "$ROUTE" = no-router ] || echo "default via 192.0.2.1 dev eth0"
+    [ "$ROUTE" != vpn ] || echo "default via 203.0.113.1 dev tun0 metric 50" ;;
+  "vpn "*" 1.1.1.1" | *" 203.0.113.1") echo "$4 dev tun0 src 203.0.113.2" ;;
+  *) echo "$4 dev eth0 src 192.0.2.2" ;;
+esac""",
     "route": '[ "$ROUTE" = yes ] || exit 1\necho "  interface: en7"',
     "ipconfig": '[ "$2" = en7 ] || exit 1\necho 192.0.2.2',
     "ssh-keyscan": 'cat >"$T3OS_HOME/asked"\necho "198.51.100.8 ssh-ed25519 $KEY"',
@@ -42,6 +49,17 @@ class FindTests(unittest.TestCase):
                 self.assertEqual(len(asked), 254)
                 self.assertIn("192.0.2.1", asked)
                 self.assertNotIn("192.0.2.2", asked)
+
+    def test_scans_the_lan_when_a_vpn_has_the_route_to_the_internet(self):
+        _, asked = self.find("Linux", route="vpn")
+        self.assertIn("192.0.2.1", asked)
+        self.assertNotIn("192.0.2.2", asked)
+        self.assertNotIn("203.0.113.2", asked)
+
+    def test_scans_the_lan_without_a_router(self):
+        _, asked = self.find("Linux", route="no-router")
+        self.assertEqual(len(asked), 254)
+        self.assertIn("192.0.2.1", asked)
 
     def test_finds_a_tailscale_peer_without_a_route(self):
         for system in ("Linux", "Darwin"):
