@@ -252,6 +252,26 @@ class LayerTests(unittest.TestCase):
             with self.subTest(zone=zone):
                 self.assertIn("there is no time zone", self.build(**layer, T3OS_TIMEZONE=zone).stderr)
 
+    def test_an_old_zone_that_only_this_computer_has_becomes_a_city(self):
+        cities = {"CET": "Europe/Brussels", "MET": "Europe/Brussels", "EET": "Europe/Athens", "WET": "Europe/Lisbon",
+                  "EST": "America/Panama", "MST": "America/Phoenix", "HST": "Pacific/Honolulu",
+                  "EST5EDT": "America/New_York", "CST6CDT": "America/Chicago", "MST7MDT": "America/Denver",
+                  "PST8PDT": "America/Los_Angeles"}
+        # The lists of Ubuntu 24.04, where each old name is a zone of its own.
+        zones = self.tmp / "zoneinfo"
+        zones.mkdir()
+        (zones / "zone.tab").write_text("".join(f"XX\t+0000+00000\t{city}\n" for city in sorted(set(cities.values()))))
+        (zones / "tzdata.zi").write_text("".join(f"Z {zone} 0 - -00\n" for zone in cities))
+        build = self.stick / "build.sh"
+        text = build.read_text()
+        self.assertIn("\ntz=/usr/share/zoneinfo\n", text)
+        build.write_text(text.replace("\ntz=/usr/share/zoneinfo\n", f"\ntz='{zones}'\n"))
+        for zone, city in cities.items():
+            with self.subTest(zone=zone):
+                result = self.build(T3OS_LAYER=str(self.tmp / "id.pub"), T3OS_TIMEZONE=zone)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"\ntimezone: {city}\n", (self.cache / "stage/autoinstall.yaml").read_text())
+
     def test_a_login_name_that_yaml_reads_as_another_type_stays_a_string(self):
         for user in ("tester", "null", "true", "no", "y"):
             with self.subTest(user=user):

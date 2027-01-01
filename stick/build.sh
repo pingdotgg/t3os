@@ -234,6 +234,20 @@ zone=${zone:-UTC}
 (LC_ALL=C; [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]]) || fail "T3OS_TIMEZONE '$zone' is not a time zone name"
 # Ubuntu's installer stops at a zone that it does not know. That includes old names, and a Mac
 # still uses some, such as Asia/Calcutta. So use today's name for the zone.
+# On some computers, these names are zones of their own. Ubuntu 26.04 does not have them, and tzdata
+# links them to these cities.
+case $zone in
+  CET | MET) zone=Europe/Brussels ;;
+  EET) zone=Europe/Athens ;;
+  WET) zone=Europe/Lisbon ;;
+  EST) zone=America/Panama ;;
+  MST) zone=America/Phoenix ;;
+  HST) zone=Pacific/Honolulu ;;
+  EST5EDT) zone=America/New_York ;;
+  CST6CDT) zone=America/Chicago ;;
+  MST7MDT) zone=America/Denver ;;
+  PST8PDT) zone=America/Los_Angeles ;;
+esac
 tz=/usr/share/zoneinfo
 if [[ -r $tz/zone.tab && -r $tz/tzdata.zi ]]; then
   known=$(awk -v z="$zone" 'FILENAME ~ /zone.tab$/ { if ($3 == z) { print z; exit } next }
