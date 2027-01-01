@@ -106,8 +106,10 @@ It asks for the password of your computer. Wait for `wrote and verified`.
 4. Open the boot menu and choose the USB drive. The key is often F7, F11 or F12.
    A PC with an empty disk usually starts the stick by itself.
 5. If the disk is empty, the install starts after 5 seconds. If not, it stops and
-   names the disk. Then restart, press a key during the countdown, and choose the
-   entry with **ERASE**. It works only with one internal disk.
+   names the disk. If you want to erase that disk, restart. If you used the
+   one-time boot menu, open it again and choose the USB drive. During the t3os
+   countdown, press a key and choose the entry with **ERASE**. It works only
+   with one internal disk.
 6. The PC installs for about 5 minutes and restarts. Take out the stick when the screen
    goes black, not before. If you pull it out earlier, the install stops with an error.
 7. It now downloads and installs the tools. This usually takes 5 to 15 minutes,
