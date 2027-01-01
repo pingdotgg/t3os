@@ -209,9 +209,17 @@ hash_pattern='^\$6\$(rounds=[0-9]+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$'
   fail 'use a SHA-512 crypt hash for T3OS_PASSWORD_HASH with literal $ signs'
 user=${T3OS_USER:-$(id -un)}
 (LC_ALL=C; [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]) || fail "T3OS_USER '$user' is not a valid Linux user name: use a-z, 0-9, _ and -"
-# The installer stops on these names (its reserved-usernames file).
-case $user in root | admin | backup | games | news | mail | man | list | staff | users | operator | sync | sys | bin | daemon | \
-  audio | video | voice | input | proxy | ftp | ssh | sudo | adm | kvm | maas | render | scanner | fuse | bind | nobody)
+# From reserved-usernames in the Ubuntu 26.04 installer. It also lists Debian-exim, already excluded above.
+case $user in adm | admin | alias | asterisk | audio | backup | bin | bind | cdrom | ceph | crontab | \
+  cupsys | daemon | dcc | dhcp | dialout | dictd | dip | disk | dnsmasq | dovecot | fax | fetchmail | \
+  firebird | floppy | ftn | ftp | fuse | games | gdm | gnats | grsec-proc | grsec-sock-all | \
+  grsec-sock-clt | grsec-sock-srv | grsec-tpe | haclient | hacluster | haldaemon | hplilp | identd | \
+  input | irc | jwhois | klog | kmem | kvm | libvirt-qemu | list | lp | lpadmin | maas | mail | man | \
+  messagebus | mysql | mythtv | netdev | netplan | news | nobody | nogroup | opensrf | operator | \
+  plugdev | powerdev | proxy | qmail | qmaild | qmaill | qmailp | qmailq | qmailr | qmails | radvd | \
+  render | root | saned | sasl | sbuild | scanner | sgx | shadow | slocate | slurm | src | ssh | \
+  sshd | ssl-cert | sslwrap | staff | statd | sudo | sync | sys | syslog | tac-plus | tape | \
+  telnetd | tftpd | tty | users | utmp | uucp | vchkpw | video | voice | vpopmail | www-data)
   fail "Ubuntu reserves the user name '$user'; set T3OS_USER to another name" ;;
 esac
 # useradd refuses these, and the installer runs useradd after it has erased the disk.
