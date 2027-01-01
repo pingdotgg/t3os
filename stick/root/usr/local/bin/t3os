@@ -54,6 +54,7 @@ RELEASE_TEXT = Path("/usr/local/lib/t3os/release")
 GUIDE = Path("/usr/local/share/t3os/guide")  # the guide from the install, for offline use
 DOCTOR = Path("/usr/local/bin/t3os-doctor")
 WIFI = Path("/etc/t3os/wifi.yaml")
+CRASH = Path("/var/lib/t3os/crash")  # t3os-kernel-check writes it after a start that followed no shutdown
 CACHE = Path.home() / ".cache/t3os"
 DRAFTS = Path.home() / ".local/state/t3os/feedback"
 
@@ -266,6 +267,16 @@ def compare(now: dict, newest: Optional[Release]) -> str:
     return f"Newest release: {newest}. See what changed: t3os update"
 
 
+def crash() -> Optional[Tuple[int, str]]:
+    """When this PC last started after a crash or a power cut, and a sentence about it. For a week."""
+    found = re.fullmatch(r"(\d{1,10}) (kernel|unknown)", first_line(str(CRASH)))
+    if not found or not 0 <= time.time() - int(found[1]) < 7 * 86400:
+        return None
+    when = datetime.fromtimestamp(int(found[1]), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    how = "after a kernel crash" if found[2] == "kernel" else "after it stopped without a shutdown (crash, hang or power cut)"
+    return int(found[1]), f"This PC started again on {when} {how}."
+
+
 def info(_: argparse.Namespace) -> None:
     entries, broken = history()
     if entries:
@@ -298,6 +309,9 @@ def info(_: argparse.Namespace) -> None:
     cpu = first_line("/proc/cpuinfo", r"^model name\s*:(.*)$")
     memory = int(first_line("/proc/meminfo", r"^MemTotal:\s*(\d+)") or 0) / 1e6
     print(f"PC: {hardware()}, {cpu}, {os.cpu_count()} threads, {memory:.0f} GB RAM, Linux {os.uname().release}")
+    stopped = crash()
+    if stopped:
+        print(stopped[1])
     drafts = [d for d in read_drafts() if not d.get("sent")]
     if drafts:
         print(f"Feedback drafts that wait for a yes or no from your user: {len(drafts)}. See: t3os feedback list")
@@ -604,7 +618,8 @@ def update(args: argparse.Namespace) -> None:
             notice_state(told=time.time())
         except OSError as error:
             raise Stop(f"Could not save this, so new sessions can repeat the notice: {error}")
-        print("Saved. New sessions get no notice about updates for a day.")
+        print("Saved. New sessions get no notice about updates for a day" +
+              (", and none about this crash." if crash() else "."))
         return
     if not entries:
         raise Stop(f"There is no record in {HISTORY}. UPDATING.md says how to start one: t3os update")
@@ -757,14 +772,20 @@ def notice(entries: List[dict]) -> None:
         newest = newest_release()
         if newest:
             state = notice_state(newest=list(newest))
+    then = "Then run: t3os update told. If you cannot run commands, ignore this."
+    # Before the checks below: a crash is news also during an update, or after a `told` from before it.
+    stopped = crash()
+    if stopped and not (isinstance(state.get("told"), float) and state["told"] >= stopped[0]):
+        print(f"t3os: {stopped[1]} Work from shortly before that can be lost. Tell your user in one line. {then} "
+              "If they ask why: t3os guide catches, and journalctl --list-boots")
     now, start = (entries[-1] if entries else {}), open_start(entries)
-    if start and time.time() - seconds(start.get("time")) < 3600:
-        return  # it can still run
+    if start and time.time() - seconds(start.get("time")) < 3600 and not (
+            stopped and stopped[0] >= seconds(start.get("time"))):
+        return  # it can still run, unless the PC crashed since
     if recent(state.get("told")) and state["told"] > (seconds(start.get("time")) + 1 if start else 0):
         return
     declined = [(e.get("target") or {}).get("version") for e in entries if e.get("kind") == "update-declined"]
     version = (state.get("newest") or [None])[0]
-    then = "Then run: t3os update told. If you cannot run commands, ignore this."
     if start:
         print(f"t3os: an update to {label(start.get('target') or {})} started on {start.get('time')} and has no end. "
               f"Details: t3os info. If your user knows nothing about it, tell them in one line. {then}")

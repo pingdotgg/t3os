@@ -102,7 +102,7 @@ class CommandTests(unittest.TestCase):
         for patch in (mock.patch.multiple(
                 t3os, RELEASES=base + "/releases", REPO=base, INTAKE=base + "/v2/events", HISTORY=self.history,
                 RELEASE_TEXT=self.tmp / "none", GUIDE=self.tmp / "guide", DOCTOR=ROOT / "bin/t3os-doctor",
-                WIFI=self.tmp / "wifi.yaml", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts",
+                WIFI=self.tmp / "wifi.yaml", CRASH=self.tmp / "crash", CACHE=self.tmp / "cache", DRAFTS=self.tmp / "drafts",
                 failed_checks=lambda: ["screen.browser"]),
                 mock.patch.dict(os.environ, {"PATH": f"{fake}:{os.environ['PATH']}", "CLAUDECODE": "1"})):
             patch.start()
@@ -668,6 +668,31 @@ class UpdateTests(CommandTests):
         self.assertEqual(self.notice(days=3 / 24), "")
         self.finish("stopped", "half done")
         self.assertEqual(self.notice(), "")
+
+    def test_notice_after_a_crash_until_an_agent_told_the_user(self):
+        self.publish(NEW)
+        self.run_command("update", "told")
+        self.run_command("update", "start")
+        t3os.CRASH.write_text(f"{int(time.time()) + 60} kernel\n")
+        for _ in range(2):  # also after an older `told`, with the update that the crash ended
+            said = self.notice(days=0.5 / 24)
+            self.assertIn("after a kernel crash", said)
+            self.assertIn("has no end", said)
+        with mock.patch.object(t3os.time, "time", return_value=time.time() + 3600):
+            self.assertIn("after a kernel crash", self.run_command("info")[1])
+            self.assertIn("none about this crash", self.run_command("update", "told")[1])
+            self.assertEqual(self.notice(), "")
+        self.assertNotIn("kernel crash", self.notice(days=2))
+        self.assertNotIn("kernel crash", self.run_command("info")[1], "a time in the future")
+
+    def test_notice_after_a_power_cut_ends_after_a_week(self):
+        self.publish(OLD)
+        t3os.CRASH.write_text(f"{int(time.time())} unknown\n")
+        self.assertIn("without a shutdown", self.notice(days=6))
+        self.assertEqual(self.notice(days=8), "")
+        for broken in ("", "soon kernel", "9" * 30 + " kernel"):
+            t3os.CRASH.write_text(broken)
+            self.assertEqual(self.notice(), "")
 
     def test_notice_is_silent_without_news_and_on_every_problem(self):
         self.publish(OLD)

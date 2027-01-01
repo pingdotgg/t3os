@@ -4,6 +4,7 @@
 # runs it at boot. The error shows on the console, which needs no network, at
 # SSH login, and in t3os-doctor. It never changes the kernel. A crash error goes
 # away when the box runs another kernel.
+# It also records each start that followed no shutdown, for the `t3os` command.
 # $1 is a fake root for tests.
 set -uo pipefail
 root=${1:-}
@@ -25,6 +26,23 @@ for dev in "$root"/sys/bus/pci/devices/*; do
   name=$(lspci -s "${dev##*/}" 2>/dev/null | cut -d' ' -f2- | cut -c1-70)
   errors+=("No working driver for ${name:-network card ${dev##*/}}")
 done
+
+# The service removes this file at a normal shutdown. If it is still here from an
+# earlier start, that run ended in a crash, a hang or a power cut. The record stays
+# on the disk, so a later normal restart does not hide it.
+state=$root/var/lib/t3os
+boot=$(cat "$root/proc/sys/kernel/random/boot_id" 2>/dev/null)
+if [[ -d $state && -n $boot && $(cat "$state/running" 2>/dev/null) != "$boot" ]]; then
+  if [[ -e $state/running ]]; then
+    cause=unknown
+    # systemd-pstore saves the log of a crash at the start after it.
+    [[ -z $(find "$root/var/lib/systemd/pstore" -name dmesg.txt -newer "$state/running" 2>/dev/null) ]] || cause=kernel
+    echo "$(date +%s) $cause" >"$state/crash"
+    chmod 644 "$state/crash"
+  fi
+  echo "$boot" >"$state/running"
+  sync "$state/running" "$state" ${cause:+"$state/crash"}
+fi
 
 mkdir -p "$root/run/issue.d" "$root/run/motd.d"
 out=$root/run/t3os-kernel-error
