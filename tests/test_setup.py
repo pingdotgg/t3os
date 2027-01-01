@@ -173,6 +173,28 @@ PATH=/nonexistent
         result = self.flash("ok", built=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_macos_uses_its_own_tools_when_gnu_tools_come_first(self):
+        script = (STICK / "flash.sh").read_text()
+        tools = {
+            "gnu": {"stat": "exit 1", "dd": "echo \"dd: invalid number: '4m'\"; exit 1"},
+            "mac": {"stat": "echo 3", "dd": "echo '3 bytes'", "cmp": "cat", "sync": "", "uname": "echo Darwin",
+                    "sudo": '[ "$1" = -v ] || exec "$@"',
+                    "diskutil": "printf ' %s\\n' 'Device / Media Name: USB' 'Protocol: USB' 'Device Location: External'"
+                                " 'Disk Size: 16G (10 Bytes)'"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder, commands in tools.items():
+                Path(tmp, folder).mkdir()
+                for name, code in commands.items():
+                    Path(tmp, folder, name).write_text(f"#!/bin/sh\n{code}\n")
+                    Path(tmp, folder, name).chmod(0o755)
+            Path(tmp, "image").write_bytes(b"iso")
+            Path(tmp, "flash.sh").write_text(script.replace("/usr/bin:/bin:/usr/sbin:/sbin", f"{tmp}/mac:/usr/bin:/bin"))
+            result = subprocess.run(["bash", f"{tmp}/flash.sh", "disk999", "USB 16G"], stdin=subprocess.DEVNULL,
+                                    env={"PATH": f"{tmp}/gnu:{tmp}/mac:/usr/bin:/bin", "ISO": f"{tmp}/image"},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_no_write_without_a_yes_to_this_disk(self):
         for expected in ("", "Backup Plus 8T"):
             with self.subTest(expected=expected):
