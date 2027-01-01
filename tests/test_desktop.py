@@ -290,6 +290,7 @@ class SpaceDaemonTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.space.x_socket = lambda n: f"{tmp.name}/X{100 + n}"
+        self.space.x_lock = lambda n: f"{tmp.name}/.X{100 + n}-lock"
         self.by_key = self.home / "by-key"
         mocks = mock.patch.multiple(space, DIR=tmp.name, SOCK=f"{tmp.name}/ctl.sock", BY_KEY=str(self.by_key),
                                     HOME=tmp.name, sweep=mock.DEFAULT, in_space=mock.DEFAULT, subprocess=mock.DEFAULT,
@@ -336,6 +337,34 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertTrue(path.exists())
         self.assertFalse(self.space.taken(1))
         self.assertFalse(path.exists())
+
+    def test_a_lock_file_that_stops_xvnc_blocks_only_its_number(self):
+        self.only(2)
+        lock = Path(self.space.x_lock(1))
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        # Checked with Xvnc of Ubuntu 26.04: it starts with the files that are False here.
+        for text, blocks in ((f"{os.getpid():10}\n", True), ("helloworld\n", True), ("9999999999\n", True),
+                             (f"{gone.pid:10}\n", False), ("", False)):
+            with self.subTest(text=text):
+                lock.write_text(text)
+                self.assertEqual(self.space.taken(1), blocks)
+                self.assertEqual(lock.read_text(), text)
+        with mock.patch("os.getuid", return_value=os.getuid() + 1):  # Xvnc cannot replace it
+            self.assertTrue(self.space.taken(1))
+        lock.write_text(f"{os.getpid():10}\n")
+        with mock.patch("os.kill", side_effect=PermissionError):  # the PID of a kernel thread
+            self.assertEqual(self.space.Spaces().create("Claude"), 2)
+
+    def test_an_agent_hears_that_its_x_server_did_not_start(self):
+        spaces = self.space.Spaces()
+        for code in (3, 4):  # systemd: not active, no such unit
+            self.mocks["subprocess"].run.return_value.returncode = code
+            with self.assertRaisesRegex(RuntimeError, "did not start"):
+                spaces.create("Claude", "session")
+            self.assertEqual((spaces.live, (self.by_key / "session").exists()), ({}, False))
+        self.mocks["subprocess"].run.return_value.returncode = 0  # slow, but it runs
+        self.assertEqual(spaces.create("Claude", "session"), 3)
 
     def test_only_a_socket_file_is_removed_for_a_new_screen(self):
         self.only(1)
@@ -838,6 +867,7 @@ class SpaceDaemonTests(unittest.TestCase):
                 if missing:
                     raise FileNotFoundError("tailscale")
                 raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+            return mock.Mock(returncode=0)
 
         self.mocks["subprocess"].run.side_effect = run
         spaces = self.space.Spaces()
