@@ -130,6 +130,7 @@ class DesktopMcpTests(unittest.TestCase):
 
     def test_click_answers_after_x_shows_the_button_as_released(self):
         server = load_server()
+        server.check_points = lambda *points: None
         with mock.patch.object(server, "run", side_effect=[b"", subprocess.TimeoutExpired("X", 15)]) as run:
             with self.assertRaisesRegex(RuntimeError, "did not arrive"):
                 server.click(20, 30, "right")
@@ -190,6 +191,7 @@ class DesktopMcpTests(unittest.TestCase):
 
     def test_keyboard_and_mouse_wait_for_each_other(self):
         server = load_server()
+        server.check_points = lambda *points: None
         server.SHARED_DISPLAY = ":101"
 
         def run(*args, timeout=30):
@@ -314,13 +316,27 @@ class DesktopMcpTests(unittest.TestCase):
                 server = load_server()
                 server.SHARED_DISPLAY, server.KEYS_WAIT, server.calling.id = None, 0, 7
                 server.cancelled.add(7)
-                with mock.patch.object(server, "run", return_value=b"keycode   8 =\n") as run:
+                with mock.patch.object(server, "run", return_value=b"keycode   8 =\n") as run, \
+                        mock.patch.object(server, "check_points") as check:
                     with self.assertRaisesRegex(RuntimeError, "Stopped"):
                         getattr(server, tool)(*args)
                     run.assert_not_called()
+                    check.assert_not_called()
                     server.calling.id = 8
                     getattr(server, tool)(*args)
                     run.assert_called()
+
+    def test_a_stop_during_the_check_of_the_screen_size_prevents_the_click(self):
+        server = load_server()
+        server.calling.id = 7
+
+        def run(*args, **_):
+            self.assertEqual(args, ("xdotool", "getdisplaygeometry"))
+            server.cancelled.add(7)
+            return b"1280 800\n"
+
+        with mock.patch.object(server, "run", run), self.assertRaisesRegex(RuntimeError, "Stopped"):
+            server.click(10, 20)
 
     def test_a_line_break_types_a_return_key(self):
         server = load_server()
@@ -345,16 +361,23 @@ class DesktopMcpTests(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess([], 0, b"", b"")
             self.assertEqual(server.key("ctrl+a"), "ok")
 
-    def test_drag_rejects_a_negative_x_before_it_presses_the_button(self):
+    def test_the_mouse_does_nothing_for_a_point_outside_the_screen(self):
         server = load_server()
-        with mock.patch.object(server, "run") as run:
-            for start, end in [(400, -10), (400, -430), (-1, 400)]:
-                with self.assertRaisesRegex(ValueError, "non-negative x"):
-                    server.drag(start, 250, end, 250)
-            run.assert_not_called()
+        size = mock.call("xdotool", "getdisplaygeometry")
+        for x, y in [(-1, 5), (5, -1), (800, 5), (5, 600), (65686, 150)]:
+            for action in (server.click, server.move, server.scroll, lambda x, y: server.drag(x, y, 5, 5),
+                           lambda x, y: server.drag(5, 5, x, y)):
+                with self.subTest(x=x, y=y), mock.patch.object(server, "run", return_value=b"800 600\n") as run:
+                    with self.assertRaisesRegex(ValueError, r"outside the screen of 800x600"):
+                        action(x, y)
+                    self.assertEqual({str(call) for call in run.call_args_list}, {str(size)})
+        with mock.patch.object(server, "run", return_value=b"800 600\n"):
+            for x, y in [(0, 0), (799, 599), ("150", "150")]:
+                self.assertEqual(server.click(x, y), "ok")
 
     def test_drag_ends_with_three_motions_over_the_target(self):
         server = load_server()
+        server.check_points = lambda *points: None
         server.SHARED_DISPLAY = ":101"
         for x2 in (0, 1, 2, 1439):
             with mock.patch.object(subprocess, "run") as run:

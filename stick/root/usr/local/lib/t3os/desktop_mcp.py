@@ -365,9 +365,20 @@ def check_stop(done: str) -> None:
         raise RuntimeError(f"Stopped. {done}")
 
 
-def mouse(x: int, y: int, *args: str, wait_for: str = "") -> str:
+def check_points(*points: tuple) -> None:
+    """X moves a point outside the screen to its edge or its other side, and a click there hits something else."""
+    width, height = map(int, run("xdotool", "getdisplaygeometry").split())
+    for x, y in points:
+        if not (0 <= float(x) < width and 0 <= float(y) < height):  # an agent can send "150" too
+            raise ValueError(f"({x}, {y}) is outside the screen of {width}x{height}. The mouse did nothing. "
+                             "Take a new screenshot.")
+
+
+def mouse(x: int, y: int, *args: str, wait_for: str = "", end: tuple = ()) -> str:
     with input_lock:
         check_stop("The mouse did nothing.")
+        check_points((x, y), end or (x, y))
+        check_stop("The mouse did nothing.")  # the size of the screen can take a while
         run("xdotool", "mousemove", str(x), str(y), *args)
         if wait_for:
             # Openbox can hold a button event back while the app already gets keys.
@@ -398,15 +409,12 @@ def move(x: int, y: int) -> str:
 @tool
 def drag(x1: int, y1: int, x2: int, y2: int) -> str:
     """Drag with the left button from (x1, y1) to (x2, y2)."""
-    # xdotool takes a negative x for an option. A failure after mousedown leaves the button down.
-    if x1 < 0 or x2 < 0:
-        raise ValueError("drag needs non-negative x coordinates")
     # Openbox starts the drag on the first motion. Give it a second one to move the window.
     # A drop on a page in Chrome needs three motions over the target. abs() keeps them on screen.
-    end = [arg for x in (abs(x2 - 2), abs(x2 - 1), x2) for arg in ("mousemove", str(x), str(y2), "sleep", "0.02")]
+    drop = [arg for x in (abs(x2 - 2), abs(x2 - 1), x2) for arg in ("mousemove", str(x), str(y2), "sleep", "0.02")]
     return mouse(x1, y1, "mousedown", "1", "sleep", "0.02",
                  "mousemove", str((x1 + x2) // 2), str((y1 + y2) // 2), "sleep", "0.02",
-                 *end, "mouseup", "1", wait_for="1")
+                 *drop, "mouseup", "1", wait_for="1", end=(x2, y2))
 
 
 def type_keys(text: str) -> None:
