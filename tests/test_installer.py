@@ -522,6 +522,24 @@ wait $two
                 subprocess.run(["bash", "-c", console, "console", status], cwd=tmp, check=True)
                 self.assertIn(title, Path(tmp, "issue.d/t3os.issue").read_text())
 
+    def test_a_join_that_can_never_work_stops_and_one_that_can_tries_again(self):
+        # Each try also ends the `tailscale up` of a person who signs in by hand.
+        join = (STICK / "root/usr/local/sbin/t3os-tailscale-join").read_text().replace("/etc/t3os", "$PWD")
+        for answer, code, kept in (
+                ("backend error: invalid key: unable to validate API key", 0, False),
+                ("backend error: requested tags [tag:server] are invalid or not permitted", 0, False),
+                ('Status: 400, Message: "requested tags [tag:box] are invalid or not permitted"', 0, False),  # OAuth secret
+                ('timeout waiting for Tailscale service to enter a Running state; check health with "tailscale status"', 1, True)):
+            with self.subTest(answer=answer), tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "settings").write_text("T3OS_USER=sam\n")
+                Path(tmp, "tailscale-authkey").write_text("tskey-auth-k\n")
+                Path(tmp, "tailscale-tags").write_text("tag:server\n")
+                Path(tmp, "tailscale").write_text('#!/bin/sh\necho "$ANSWER" >&2\nexit 1\n')
+                Path(tmp, "tailscale").chmod(0o755)
+                result = subprocess.run(["sh", "-c", join], cwd=tmp, text=True, capture_output=True,
+                                        env={"ANSWER": answer, "PATH": f"{tmp}:{os.environ['PATH']}"})
+                self.assertEqual((result.returncode, Path(tmp, "tailscale-authkey").exists()), (code, kept), result.stderr)
+
     def test_the_ping_says_only_that_an_install_finished(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         ping = "count_install() {" + text.split("\ncount_install() {", 1)[1].split("\nEOF\n}\n", 1)[0] + "\nEOF\n}\n"

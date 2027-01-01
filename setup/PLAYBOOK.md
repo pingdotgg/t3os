@@ -410,8 +410,10 @@ Then run `ssh <name> 'hostname; cat /etc/t3os/build-id'` and confirm both match
 before running `desktop.sh` or sending logins.
 
 If `wait.sh` exits 2, the line before `ready:` says what is missing:
-- `Tailscale not joined`: the auth key on the stick was wrong, old, or used.
-  Join with the link in section 11.
+- `Tailscale not joined`: the auth key on the stick was wrong, old, or used, or
+  the tailnet does not allow the tags of the stick. A later try can still join it, so
+  check `ssh <name> tailscale status` first. Join with the link in section 11 only if
+  the PC is not on the tailnet.
 - `dev tools incomplete`: check `/var/lib/t3os/tools.log` and fix the failed
   tools before handoff.
 - `incomplete, ... failed`: a website failed for over 10 minutes. Run the failed
@@ -446,10 +448,10 @@ Tailscale, because a proxy can be reachable only there. Then the agent screens, 
 the end: `desktop.sh` writes the settings of Claude Code and Codex too, and can restart the
 box's services. Run the rest in parallel.
 
-- **Tailscale,** when no auth key was on the drive. Run this in the background. It prints a
-  link and waits:
+- **Tailscale,** when no auth key was on the drive, or its join failed. Run this in the
+  background. It prints a link and waits. `--reset` drops the tags of the stick:
 
-      ssh <name> 'sudo tailscale up --operator="$USER" && tailscale set --auto-update'
+      ssh <name> 'sudo tailscale up --reset --operator="$USER" && tailscale set --auto-update'
 
   Open the link in the user's browser yourself (`open` or `xdg-open`), and tell them to
   click Connect. Then change `HostName` in `~/.ssh/config` to the Tailscale name and run

@@ -12,9 +12,10 @@ tags=$(cat /etc/t3os/tailscale-tags 2>/dev/null || true)
 out=$(tailscale up --auth-key="file:$key" \
   ${tags:+--advertise-tags="$tags"} --operator="$T3OS_USER" --timeout=120s 2>&1) || {
   echo "$out" >&2
-  # A wrong, used or expired key never works. Stop, because each try also ends the
-  # `tailscale up` of a person who signs in by hand.
-  case $out in *"invalid key"*) rm -f "$key" && exit 0 ;; esac
+  # A wrong, used or expired key never works, and neither do tags that the tailnet
+  # refuses. Stop, because each try also ends the `tailscale up` of a person who
+  # signs in by hand.
+  case $out in *"invalid key"* | *"are invalid or not permitted"*) rm -f "$key" && exit 0 ;; esac
   exit 1
 }
 tailscale set --auto-update || true

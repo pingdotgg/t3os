@@ -399,7 +399,7 @@ def boot_tailscale(box: Box) -> Result:
         return FAIL, "tailscale not running: " + (last_line(err) or f"exit {rc}")
     if status.get("BackendState") == "NeedsLogin" and not status.get("HaveNodeKey"):
         if Path("/etc/t3os/tailscale-tags").exists():  # the stick had a key
-            return FAIL, "the key from the stick did not join it. Run: sudo tailscale up --operator=$USER"
+            return FAIL, "the key from the stick did not join it. Run: sudo tailscale up --reset --operator=$USER"
         return SKIP, "Tailscale is not set up, so the box is on the local network only"
     if status.get("BackendState") != "Running":
         return FAIL, f"tailscale is {status.get('BackendState')}"

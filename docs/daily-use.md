@@ -159,11 +159,15 @@ ssh t3os 'tail -n 20 /var/lib/t3os/*.log'
 ```
 
 **The screen says `Tailscale not joined`.** The key on the stick was wrong, too old or
-used before. On your own network, run this and open the link. The second command shares
-the agent screens on your tailnet:
+used before, or your tailnet does not allow the tags of the stick (`TS_TAGS`, or `tag:box`
+with an OAuth client secret). A later try can still join it, so check
+`ssh t3os tailscale status` first. If the PC is not on your tailnet, run this on your own
+network and open the link. `--reset`
+drops those tags, so the PC joins as you. The second command shares the agent screens on
+your tailnet:
 
 ```sh
-ssh -t t3os 'sudo tailscale up --operator=$USER'
+ssh -t t3os 'sudo tailscale up --reset --operator=$USER'
 stick/desktop.sh t3os
 ```
 
