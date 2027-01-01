@@ -312,6 +312,19 @@ class HardwareWatchdogTests(unittest.TestCase):
             subprocess.run(["sh", "-c", stop], check=True)
             self.assertEqual(start(), "loaded\n")
 
+    def test_an_intel_pc_gets_the_driver_for_its_firmware(self):
+        unit = (STICK / "root/etc/systemd/system/hw-watchdog-load.service").read_text()
+        command = re.search(r"^ExecStart=(.*)$", unit, re.M)[1]
+        # Without -a, modprobe takes the second name as a parameter of the first driver.
+        modprobe = '[ "$1" != sp5100_tco ] || exit 1\n[ "$1" = -a ] && shift || set -- "$1"\necho "$@"'
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, code in (("modprobe", modprobe), ("sleep", ":")):
+                Path(tmp, name).write_text(f"#!/bin/sh\n{code}\n")
+                Path(tmp, name).chmod(0o755)
+            loaded = subprocess.run(["sh", "-c", command], text=True, stdout=subprocess.PIPE,
+                                    env={"PATH": f"{tmp}:{os.environ['PATH']}"}).stdout
+        self.assertEqual(loaded.split(), ["iTCO_wdt", "wdat_wdt"])
+
 
 class KernelCheckTests(unittest.TestCase):
     def test_finds_a_crash_of_the_running_kernel_with_any_flags(self):

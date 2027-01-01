@@ -4,7 +4,7 @@
 # is on the disk for the first 5 minutes. If a start finds it, the last one ended in that
 # time, and this service does not load the driver again for 30 days.
 [Unit]
-Description=Load the hardware watchdog driver (AMD sp5100_tco or Intel iTCO_wdt)
+Description=Load the hardware watchdog driver (AMD sp5100_tco, or Intel iTCO_wdt or wdat_wdt)
 # Not during first boot: a restart in the middle of a package install can break the system.
 # Builds from before 0.0.1 have the second file.
 ConditionPathExists=|/var/lib/t3os/done
@@ -14,8 +14,10 @@ ConditionPathExists=!/dev/watchdog0
 [Service]
 ExecCondition=/bin/sh -c '[ -z "$(find /var/lib/t3os -maxdepth 1 -name watchdog-try -mtime -30)" ]'
 ExecStartPre=/bin/sh -c 'touch /var/lib/t3os/watchdog-try && sync'
-# iTCO_wdt also loads on a PC without a watchdog. Then there is nothing to wait for.
-ExecStart=/bin/sh -c 'modprobe sp5100_tco || modprobe iTCO_wdt; sleep 10; [ ! -e /dev/watchdog0 ] || sleep 290'
+# On Intel, the firmware decides between iTCO_wdt and wdat_wdt (ACPI WDAT table). Linux makes the
+# device for only one of them, so load both. They also load on a PC without a watchdog. Then there
+# is nothing to wait for.
+ExecStart=/bin/sh -c 'modprobe sp5100_tco || modprobe -a iTCO_wdt wdat_wdt; sleep 10; [ ! -e /dev/watchdog0 ] || sleep 290'
 # Also runs at a normal shutdown.
 ExecStop=/bin/rm -f /var/lib/t3os/watchdog-try
 
