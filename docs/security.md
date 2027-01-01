@@ -68,8 +68,8 @@ The stick, the ISO file and the folder `stick/.cache` hold:
 
 Keep them private. Do not upload the ISO. When you no longer need the stick, write
 over it. The same secrets are on the computer that made the stick, in
-`~/.config/t3os/secrets` and `~/t3os/stick/.cache`. If you set the hash in `build.env`, it
-is there too.
+`~/.config/t3os/secrets`, `~/.config/t3os/ssh_host_ed25519_key` and `~/t3os/stick/.cache`.
+If you set the hash in `build.env`, it is there too.
 
 **A reusable Tailscale key on a lost stick opens your tailnet.** Whoever finds it can
 add a machine, until the key expires or you revoke it. Use a key that works once. If

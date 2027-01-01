@@ -601,6 +601,7 @@ End with a short summary:
 - The drive holds the box's SSH host key, plus any Wi-Fi password, Tailscale
   key or console password hash you put on it (name only what is on it). Keep it
   private, or write over it. The same secrets are in `~/.config/t3os/secrets/`,
+  `~/.config/t3os/ssh_host_ed25519_key` (the private key, not the `.pub` file),
   `~/t3os/stick/.cache/t3os-*.iso` and `~/t3os/stick/.cache/stage/`.
   If no more boxes will come, offer to delete these, and the `T3OS_PASSWORD_HASH` line
   in `~/.config/t3os/build.env` if there is one.
