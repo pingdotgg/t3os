@@ -21,7 +21,33 @@ if [[ $name == t3-email ]]; then
   [[ $value =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] ||
     { echo "This is not an email address. Nothing saved. Run this again." >&2; exit 1; }
 else
+  if [[ $name == claude && -t 0 ]]; then
+    # `claude setup-token` breaks its token into lines when the window is narrow. So ask the
+    # terminal to mark where a paste starts and ends. Else the first line counts as the whole
+    # token, and the shell gets the rest as a command. Without stty, what arrives between
+    # two reads would show.
+    tty=$(stty -g)
+    trap 'printf "\e[?2004l" >&2; stty "$tty"' EXIT
+    stty -echo
+    printf '\e[?2004h' >&2
+  fi
   IFS= read -rs -p "Paste the $name secret and press Return. It stays hidden: " value
+  if [[ $name == claude ]]; then
+    start=$'\e[200~' end=$'\e[201~'
+    # One paste can end and another start on the same line.
+    while [[ ${value##*"$end"} == *"$start"* ]]; do
+      IFS= read -rs more || { echo "The paste was cut off. Nothing saved. Run this again." >&2; exit 1; }
+      value+=$more
+    done
+    value=${value//[[:space:]]/}
+    # A new token replaces the previous input. Two separately pasted halves still belong together.
+    prefix=sk-ant-
+    if [[ $value == *"$start$prefix"* ]]; then
+      value=$prefix${value##*"$start$prefix"}
+    fi
+    value=${value//"$start"/}
+    value=${value//"$end"/}
+  fi
   echo
 fi
 [[ -n $value ]] || { echo "Nothing saved." >&2; exit 1; }

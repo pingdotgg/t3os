@@ -1,13 +1,17 @@
 """Run setup scripts with simulated disks, network and services."""
+import errno
 import json
 import os
+import pty
 import re
+import select
 import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -393,6 +397,61 @@ class SecretTests(unittest.TestCase):
                 self.assertEqual(file.read_text() if file.exists() else None, saved)
                 self.assertEqual(result.returncode == 0, saved is not None)
                 self.assertNotIn("example.com", result.stdout + result.stderr)
+
+    def test_a_claude_token_in_two_lines_is_saved_whole(self):
+        # `claude setup-token` prints it like this in a window of 80 columns.
+        first, rest = "sk-ant-oat01-" + "a" * 67, "b" * 28
+        token, wrapped = first + rest, f"{first}\r{rest}"
+        # The user's shell goes on after Ctrl+C, and needs the terminal as it was.
+        shell = 'trap : INT; before=$(stty -g); bash "$0" claude; code=$?; [[ $(stty -g) == "$before" ]] && echo SAME; exit $code'
+        for pastes, saved, code in (
+            ([wrapped], token, 0), ([f"{first}\r  {rest}\r"], token, 0), ([token], token, 0),
+            ([wrapped, wrapped], token, 0), ([token, token], token, 0),
+            ([first + "c" * len(rest), wrapped], token, 0),
+            (["wrong", "  " + wrapped], token, 0), ([first, rest], token, 0),
+            ([f"{first}\r\x03"], None, 130), ([f"{first}\r\x04"], None, 1),
+            ([token, f"{first}\r\x04"], None, 1),
+        ):
+            with self.subTest(pastes=pastes), tempfile.TemporaryDirectory() as tmp:
+                pid, terminal = pty.fork()
+                if not pid:
+                    os.execvpe("bash", ["bash", "-c", shell, str(STICK / "secret.sh")], {"PATH": "/usr/bin:/bin", "HOME": tmp})
+                self.addCleanup(os.close, terminal)
+                shown = b""
+                sent = False
+                deadline = time.monotonic() + 10
+                try:
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not select.select([terminal], [], [], remaining)[0]:
+                            self.fail("secret.sh timed out")
+                        try:
+                            part = os.read(terminal, 1000)
+                        except OSError as error:
+                            if error.errno != errno.EIO:
+                                raise
+                            break  # Linux reports EIO when the terminal closes.
+                        if not part:  # macOS returns no bytes.
+                            break
+                        shown += part
+                        if not sent and b"hidden: " in shown:
+                            # A terminal marks a paste only for a program that asks for it.
+                            marked = b"\x1b[?2004h" in shown
+                            text = "".join(f"\x1b[200~{paste}\x1b[201~" if marked else paste for paste in pastes)
+                            os.write(terminal, text.encode() + b"\r")
+                            sent = True
+                except BaseException:
+                    os.killpg(pid, signal.SIGKILL)
+                    raise
+                finally:
+                    status = os.waitpid(pid, 0)[1]
+                self.assertTrue(sent, "secret.sh exited before prompting for the token")
+                self.assertEqual(status, code << 8)
+                file = Path(tmp, ".config/t3os/secrets/claude")
+                self.assertEqual(file.read_text() if file.exists() else None, saved)
+                self.assertNotIn(b"bbb", shown)
+                self.assertIn(b"\x1b[?2004l", shown)
+                self.assertIn(b"SAME", shown)
 
 
 class WaitTests(unittest.TestCase):
