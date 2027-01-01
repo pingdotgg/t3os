@@ -411,7 +411,8 @@ before running `desktop.sh` or sending logins.
 
 If `wait.sh` exits 2, the line before `ready:` says what is missing:
 - `Tailscale not joined`: the auth key on the stick was wrong, old, or used.
-  Join with the link in section 11.
+  Join with the link in section 11. If `tailscale status` on the PC says that it is not
+  yet approved, an admin approves it at https://login.tailscale.com/admin/machines instead.
 - `dev tools incomplete`: check `/var/lib/t3os/tools.log` and fix the failed
   tools before handoff.
 - `incomplete, ... failed`: a website failed for over 10 minutes. Run the failed

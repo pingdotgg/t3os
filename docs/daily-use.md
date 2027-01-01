@@ -167,6 +167,9 @@ ssh -t t3os 'sudo tailscale up --operator=$USER'
 stick/desktop.sh t3os
 ```
 
+If your tailnet has device approval, the key can be good. Then approve the PC on the
+[Machines page](https://login.tailscale.com/admin/machines) instead of the first command.
+
 **The PC does not answer.** Look at its screen. It shows its address and an error,
 if there is one. On your own network, try `ssh -o HostName=t3os.local t3os`.
 `stick/find.sh` searches your network for the PC. You cannot log in at its own

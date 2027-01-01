@@ -522,6 +522,36 @@ wait $two
                 subprocess.run(["bash", "-c", console, "console", status], cwd=tmp, check=True)
                 self.assertIn(title, Path(tmp, "issue.d/t3os.issue").read_text())
 
+    def test_a_pc_that_the_tailnet_did_not_approve_is_not_joined(self):
+        text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
+        block = "\nts=" + text.split("\nts=", 1)[1].split("\nif ((${#failed[@]}))", 1)[0]
+        script = r"""set -Eeuo pipefail
+trap 'echo trapped' ERR
+tailscale() {
+  case $1 in
+    status) [[ $state ]] || return 1; printf '{\n  "Version": "1",\n  "BackendState": "%s"\n}\n' "$state" ;;
+    ip) [[ $ip ]] || return 1; echo "$ip" ;;
+  esac
+}
+journalctl() { echo "timeout waiting"; }
+""" + block.replace("/etc/t3os/tailscale-tags", "tags") + '\necho "$ts"'
+        address, not_joined = "192.0.2.5", "(Tailscale not joined: timeout waiting)"
+        no_key = "(no Tailscale key on the stick: local network only)"
+        for state, ip, key, shown in (
+                ("Running", address, True, address), ("Running", address, False, address),
+                ("Running", "", True, not_joined),
+                # Tailscale gives the address before the approval.
+                ("NeedsMachineAuth", address, True, not_joined), ("NeedsMachineAuth", address, False, no_key),
+                ("NeedsLogin", "", True, not_joined), ("NeedsLogin", "", False, no_key),
+                ("Starting", address, True, not_joined), ("Stopped", address, True, not_joined),
+                ("", "", True, not_joined), ("", "", False, no_key)):  # tailscaled does not run
+            with self.subTest(state=state, ip=ip, key=key), tempfile.TemporaryDirectory() as tmp:
+                if key:
+                    Path(tmp, "tags").touch()
+                result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True,
+                                        env={"state": state, "ip": ip, "PATH": os.environ["PATH"]})
+                self.assertEqual((result.returncode, result.stdout), (0, shown + "\n"), result.stderr)
+
     def test_the_ping_says_only_that_an_install_finished(self):
         text = (STICK / "root/usr/local/sbin/t3os-firstboot").read_text()
         ping = "count_install() {" + text.split("\ncount_install() {", 1)[1].split("\nEOF\n}\n", 1)[0] + "\nEOF\n}\n"

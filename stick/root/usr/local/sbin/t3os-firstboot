@@ -296,7 +296,11 @@ finished=()
 # The packages of first boot take about 2 GB of the root volume.
 apt-get clean || true
 rm -f /var/cache/t3os/*.deb
-ts=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
+# A PC that waits for an admin of the tailnet has an address too, but nobody can reach it.
+ts=
+if [[ $(tailscale status --json --peers=false 2>/dev/null) == *'"BackendState": "Running"'* ]]; then
+  ts=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
+fi
 # late.sh writes the tags file only when the stick had a key. _SYSTEMD_UNIT leaves out the
 # lines of systemd, which do not say why.
 if [[ -z $ts && -e /etc/t3os/tailscale-tags ]]; then
