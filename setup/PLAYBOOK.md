@@ -290,10 +290,16 @@ because a typing mistake sends the request to somebody else. It is not a passwor
 people share their screen. Keep it out of chat, commands and the setup log.
 
 Try the macOS keychain first. The plan covers it. Run this exact command, so the
-password goes only to the file. macOS asks the user to allow it. If that fails, use
-`secret.sh wifi`.
+password goes only to the file. macOS asks the user to allow it.
 
-    (umask 077; mkdir -p ~/.config/t3os/secrets; security find-generic-password -D "AirPort network password" -a "<SSID>" -w >~/.config/t3os/secrets/wifi)
+For a password with a character like ä, `security` can print the whole password in
+lowercase hex. The command rejects eight or more pairs of lowercase hex digits.
+A real password can look the same, so do not decode it. If the command fails, use
+the secret tool or `secret.sh wifi`.
+
+    (set -o pipefail; umask 077; mkdir -p ~/.config/t3os/secrets
+     security find-generic-password -D "AirPort network password" -a "<SSID>" -w |
+       LC_ALL=C grep -Ev '^([0-9a-f][0-9a-f]){8,}$' >~/.config/t3os/secrets/wifi)
 
 On Linux. An empty file means that it needs `sudo`. Keep `-e no`: without it, `nmcli` puts a
 backslash before each `:` and `\` in the password.

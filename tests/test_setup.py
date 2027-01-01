@@ -381,6 +381,19 @@ class ConfigTests(unittest.TestCase):
 
 
 class SecretTests(unittest.TestCase):
+    def test_keychain_hex_is_not_saved_as_the_wifi_password(self):
+        playbook = (STICK.parent / "setup/PLAYBOOK.md").read_text()
+        save = next(block for block in playbook.split("\n\n") if "security find-generic-password" in block)
+        # Simulate security -w without touching the Keychain.
+        for output, keep in (("plain $ with spaces", True), ("12345678", True), ("example🦊home".encode().hex(), False)):
+            with self.subTest(output=output), tempfile.TemporaryDirectory() as home:
+                result = subprocess.run(["bash", "-c", "security() { cat; }\n" + save], input=output + "\n",
+                                        env={"HOME": home, "PATH": "/usr/bin:/bin"}, text=True, capture_output=True)
+                self.assertEqual(result.stdout + result.stderr, "")
+                self.assertEqual(result.returncode == 0, keep)
+                saved = Path(home, ".config/t3os/secrets/wifi").read_text()
+                self.assertEqual(saved, output + "\n" if keep else "")
+
     def test_a_mistyped_account_email_is_not_saved(self):
         # Whoever owns the address can control the PC.
         good = "sam@example.com"
