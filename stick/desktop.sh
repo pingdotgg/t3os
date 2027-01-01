@@ -127,6 +127,9 @@ if not header.search(s):
 s = re.sub(r'^([ \t]*)command = "/opt/t3os/desktop-mcp/bin/python"', r'\1command = "/usr/bin/python3"', s, flags=re.M)
 if "default_tools_approval_mode" not in tomllib.loads(s)["mcp_servers"]["desktop"]:
     s = header.sub(lambda found: found[0] + 'default_tools_approval_mode = "approve"\n', s, count=1)
+# Codex gives a server only the variables that its entry names.
+if "env_vars" not in tomllib.loads(s)["mcp_servers"]["desktop"]:
+    s = header.sub(lambda found: found[0] + 'env_vars = ["T3OS_DISPLAY"]\n', s, count=1)
 def split(text):
     config = tomllib.loads(text)
     servers = config.pop("mcp_servers", {})
