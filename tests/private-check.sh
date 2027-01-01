@@ -12,11 +12,15 @@ cd "$(dirname "$0")/.."
 self=tests/private-check.sh
 found=0
 check() { # check <kind> <git grep flags and pattern...>
-  local kind=$1 hits
+  local kind=$1 hits rc=0
   shift
-  hits=$(git grep -nI "$@" -- . ":!$self" | cut -d: -f1,2 || true)
+  hits=$(git grep -nI "$@" -- . ":!$self") || rc=$?
+  if ((rc > 1)); then
+    echo "private-check: git grep failed for $kind (exit $rc)" >&2
+    exit "$rc"
+  fi
   [[ -n $hits ]] || return 0
-  sed "s|^|$kind: |" <<<"$hits"
+  cut -d: -f1,2 <<<"$hits" | sed "s|^|$kind: |"
   found=1
 }
 check 'private key' -E -e '-----BEGIN [A-Z ]*PRIVATE KEY-----'
