@@ -28,7 +28,7 @@ class Unknown(Exception):
 
 
 class Nothing(Exception):
-    """Help, the version, or no criteria: pkill itself answers and stops nothing."""
+    """Help, the version, no criteria or a wrong call: pkill itself answers and stops nothing."""
 
 
 def real(args):
@@ -71,7 +71,11 @@ def parse(args):
                 raise Unknown
         elif flag == "q":
             raise Unknown
-        elif flag in "noec":
+        elif flag in "no":
+            if mode & {"n", "o"}:
+                raise Nothing  # pkill refuses two of these
+            mode.add(flag)
+        elif flag in "ec":
             mode.add(flag)
         elif len(flag) > 1:
             keep.extend(["--" + flag, val])
@@ -94,6 +98,8 @@ def parse(args):
             if len(names) != 1:
                 raise Unknown
             flag = LONG[names[0]]
+            if eq and flag not in VALUED:
+                raise Nothing  # pkill refuses it
             take(flag, (val if eq else value()) if flag in VALUED else None)
         elif not arg.startswith("-") or arg == "-":
             keep.append(arg)
@@ -111,7 +117,9 @@ def parse(args):
                     raise Unknown
                 take(flag)
     if not given:
-        raise Nothing
+        if not mode & {"n", "o"}:
+            raise Nothing
+        keep = [*keep, ".*"]  # pkill takes -n or -o alone, and pgrep needs a pattern with neither
     if "-H" in keep:
         keep = [f"--signal={int(sig)}", *keep]
     return sig, keep, mode
@@ -136,9 +144,9 @@ def screen(key):
         return b""
 
 
-def started(item):
-    fields = read(item[0], "stat").rpartition(b")")[2].split()
-    return int(fields[19]) if fields else 0, item[0]
+def started(pid):
+    fields = read(pid, "stat").rpartition(b")")[2].split()
+    return int(fields[19]) if fields else 0
 
 
 def main(args):
@@ -158,27 +166,13 @@ def main(args):
     if found.returncode > 1:
         return found.returncode
     mark, place = f"\0{name}={key}\0".encode(), screen(key)
-    mine, others = [], 0
-    for pid in map(int, found.stdout.split()):
-        if pid == os.getpid():
-            continue
-        try:
-            fd = os.pidfd_open(pid)  # first, so that a reused PID never gets the signal
-        except OSError:
-            continue
-        if mark in b"\0" + read(pid, "environ") + b"\0" or (place and place in read(pid, "cgroup")):
-            mine.append((pid, fd))
-            continue
-        os.close(fd)
-        try:
-            others += os.stat(f"{PROC}/{pid}").st_uid == os.getuid()
-        except OSError:
-            pass
     pick = "n" if "n" in mode else "o" if "o" in mode else ""
-    if pick and mine:
-        mine = [(max if pick == "n" else min)(mine, key=started)]
-    done = 0
-    for pid, fd in mine:
+    count = done = others = 0
+    best = None
+
+    def stop(pid, fd):
+        nonlocal count, done
+        count += 1
         comm = read(pid, "comm").decode(errors="replace").strip()
         try:
             signal.pidfd_send_signal(fd, sig)
@@ -189,9 +183,36 @@ def main(args):
             pass
         except OSError as error:
             print(f"pkill: killing pid {pid} failed: {error.strerror}", file=sys.stderr)
+        os.close(fd)
+
+    # One process at a time, so that many matches do not use up the open files.
+    for pid in map(int, found.stdout.split()):
+        if pid == os.getpid():
+            continue
+        try:
+            fd = os.pidfd_open(pid)  # first, so that a reused PID never gets the signal
+        except OSError:
+            continue
+        if mark in b"\0" + read(pid, "environ") + b"\0" or (place and place in read(pid, "cgroup")):
+            if not pick:
+                stop(pid, fd)
+                continue
+            this = (started(pid), pid, fd)
+            if best is None or (this > best) == (pick == "n"):
+                this, best = best, this
+            if this:
+                os.close(this[2])
+            continue
+        os.close(fd)
+        try:
+            others += os.stat(f"{PROC}/{pid}").st_uid == os.getuid()
+        except OSError:
+            pass
+    if best:
+        stop(*best[1:])
     if "c" in mode:
-        print(len(mine))
-    if others and not (pick and mine):
+        print(count)
+    if others and not (pick and count):
         print(f"pkill: left {others} matching process{'' if others == 1 else 'es'} outside this agent session "
               f"running. To stop those too: {shlex.join([REAL, *args])}", file=sys.stderr)
     return 0 if done else 1

@@ -179,6 +179,27 @@ class ScopedPkillProcessTests(unittest.TestCase):
         self.assertEqual(self.pkill("--signal=HUP", "-P", str(os.getpid()), "-f", f"^{self.name}", **me).returncode, 0)
         self.assertEqual(old.wait(5), -signal.SIGHUP)
 
+    def test_newest_without_a_pattern_stays_in_the_session(self):
+        me = {"CODEX_THREAD_ID": f"alone{os.getpid()}"}
+        mine, other = self.start(**me), self.start(CODEX_THREAD_ID="two")
+        # Stand-ins, so that a broken wrapper cannot stop a process of whoever runs the tests.
+        fake = self.spaces.parent / "pgrep"
+        fake.write_text(f"#!/bin/sh\necho {mine.pid}\necho {other.pid}\n")
+        fake.chmod(0o755)
+        self.wrapper.write_text(self.wrapper.read_text().replace('"/usr/bin/pkill"', '"/bin/false"')
+                                .replace('"/usr/bin/pgrep"', repr(str(fake))))
+        self.assertEqual(self.pkill("-n", **me).returncode, 0)
+        self.assertEqual(mine.wait(5), -signal.SIGTERM)
+        self.assertIsNone(other.poll())
+
+    def test_many_matches_with_few_open_files(self):
+        me = {"CODEX_THREAD_ID": "one"}
+        children = [self.start(**me) for _ in range(12)]
+        done = subprocess.run(["sh", "-c", 'ulimit -n 10; exec "$@"', "sh", sys.executable, "-IS", str(self.wrapper),
+                               "-c", "-f", f"^{self.name}"], env=me, capture_output=True, text=True)
+        self.assertEqual(done.stdout, "12\n", done.stderr)
+        self.assertEqual({child.wait(5) for child in children}, {-signal.SIGTERM})
+
     def test_stops_apps_on_the_screen_of_the_session(self):
         # Chrome hides its environment, so the cgroup of the screen counts too.
         fake = self.spaces.parent / "proc"
@@ -212,11 +233,14 @@ class ScopedPkillProcessTests(unittest.TestCase):
 
     def test_other_forms_and_errors_are_those_of_pkill(self):
         me = {"CODEX_THREAD_ID": "one"}
-        for args in ((), ("-f",), ("-f", "("), ("--version",)):
+        mine = self.start(**me)
+        for args in ((), ("-f",), ("-f", "("), ("--version",), ("-n", "-o", "-f", f"^{self.name}"),
+                     ("--full=no", f"^{self.name}")):
             with self.subTest(args=args):
-                real = subprocess.run(["/usr/bin/pkill", *args], capture_output=True, text=True)
+                real = subprocess.run(["pkill", *args], executable="/usr/bin/pkill", capture_output=True, text=True)
                 done = self.pkill(*args, **me)
                 self.assertEqual((done.returncode, done.stdout, done.stderr), (real.returncode, real.stdout, real.stderr))
-        child = self.start()
+        self.assertIsNone(mine.poll())
+        child = mine
         self.assertEqual(self.pkill("-f", f"^{self.name}").returncode, 0, "no session")
         self.assertEqual(child.wait(5), -signal.SIGTERM)

@@ -141,8 +141,8 @@ can use at most 6 GB of memory and 1 GB of swap for each screen.
   from SSH or `xvfb-run`), except one inherited from an outer agent that started
   this one.
 - In an agent's shell, `pkill` stops only processes of the same session: those with its
-  session ID in their environment, and the apps on its screen. It says when it left
-  others running. `/usr/bin/pkill` reaches all of them, as before. Rare options such
+  session ID in their environment, and the apps on its screen. `-n` and `-o` choose
+  among those. Otherwise it says when it left others running. `/usr/bin/pkill` reaches all of them, as before. Rare options such
   as `-q` need that one.
 - A job in tmux belongs to no agent (`/etc/tmux.conf`). It still gets the `DISPLAY` of the
   shell that starts its tmux session, and then it ends with that screen.
