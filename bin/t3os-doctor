@@ -87,6 +87,8 @@ PLAYWRIGHT_CHROMIUM = (  # (dir prefix, full browser, executable globs)
 DEV_SERVER = re.compile(r"\b(vite(?!-plus\b)|vite-plus/(?!\S*\.log\b).* dev(?=[\s:]|$)|"
                         r"next dev|next-server|webpack|astro dev|wrangler dev|"
                         r"(pnpm|npm|bun|yarn) (run )?dev|http\.server|serve -)(?!\S*\.log\b)")  # not `tail -f vite.log`
+# Linux separates arguments with NUL. A space can be part of the path to Node or Vite.
+VITE_BUILD = re.compile(r"(([^\0]*/)?node\0)?([^\0]*/)?vite(\.js)?\0build(\0|$)")
 CODE_ROOTS = ("code", "Code", "src", "projects", "work", "Developer")
 # Goals that t3os has not built yet. A healthy t3os box must not fail them.
 NOT_BUILT = {"sandbox.snapshots", "screen.agent-browser", "jobs.runner"}
@@ -1098,6 +1100,7 @@ def jobs_orphans(box: Box) -> Result:
     daemons = {pid for pid, p in procs.items() if re.search(r"(^|/)(systemd|launchd)( |$)", p[3])}
     orphans = [p for p in procs.values() if DEV_SERVER.search(p[3])
                and (p[1] == "1" or p[1] in daemons) and parse_etime(p[2]) > 86400
+               and not (" build" in p[3] and VITE_BUILD.match(read(f"/proc/{p[0]}/cmdline") or p[3].replace(" ", "\0")))
                and not own_service(p[0])
                and not re.match(r"(\S*/)?(tmux|SCREEN) ", p[3])]  # their arguments keep the first command
     if not orphans:

@@ -269,14 +269,19 @@ class OrphanTests(unittest.TestCase):
                     mock.patch.object(doctor, "read", return_value="0::/user.slice/session-4.scope\n"):
                 self.assertEqual(doctor.jobs_orphans(None)[0], status)
 
-    def test_a_program_that_only_reads_a_vite_log_is_not_a_dev_server(self):
+    def test_reading_a_log_or_building_with_vite_does_not_count_as_a_dev_server(self):
         for args, status in (("tail -f /tmp/build.log", doctor.OK), ("tail -f /tmp/vite.log", doctor.OK),
+                             ("vite build --watch", doctor.OK),
+                             ("node\0/srv/my app/node_modules/vite/bin/vite.js\0build\0--watch\0--config\0vite.config.ts\0", doctor.OK),
+                             ("node\0/srv/app/server.js\0./node_modules/.bin/vite\0build\0", doctor.WARN),
+                             ("pnpm dev packages/vite build", doctor.WARN),
                              ("node vite", doctor.WARN), ("pnpm dev", doctor.WARN),
                              ("python3 -m http.server", doctor.WARN)):
             with self.subTest(args=args):
-                row = f"13 1 2-00:00:00 {args}\n"
+                row = "13 1 2-00:00:00 " + args.replace("\0", " ").strip() + "\n"
+                files = {"/proc/13/cmdline": args if "\0" in args else "", "/proc/13/cgroup": "0::/user.slice/session-4.scope\n"}
                 with mock.patch.object(doctor, "run", return_value=(0, row, "")), \
-                        mock.patch.object(doctor, "read", return_value="0::/user.slice/session-4.scope\n"):
+                        mock.patch.object(doctor, "read", side_effect=files.get):
                     self.assertEqual(doctor.jobs_orphans(None)[0], status)
 
     def test_the_folder_of_vite_plus_does_not_make_a_program_a_dev_server(self):
