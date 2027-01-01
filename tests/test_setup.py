@@ -777,3 +777,22 @@ ssh() {
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.count("forwardagent no"), 2, result.stdout)
             self.assertNotIn("/tmp/box-shared", result.stdout)
+
+
+class TailscaleJoinTests(unittest.TestCase):
+    def test_a_refused_tag_stops_the_retries_so_a_person_can_join(self):
+        script = (STICK / "root/usr/local/sbin/t3os-tailscale-join").read_text()
+        script = script.replace("/etc/t3os/", "./")
+        mocks = r"""
+tailscale() {
+  echo "requested tags [tag:server] are invalid or not permitted" >&2
+  return 1
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "tailscale-authkey").write_text("tskey-auth-test\n")
+            Path(tmp, "tailscale-tags").write_text("tag:server\n")
+            Path(tmp, "settings").write_text("T3OS_USER=example\n")
+            done = subprocess.run(["sh", "-c", mocks + script], cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertFalse(Path(tmp, "tailscale-authkey").exists())
