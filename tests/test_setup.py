@@ -604,17 +604,53 @@ export -f tailscale
                 self.assertEqual(after["mcp_servers"].pop("desktop")["default_tools_approval_mode"], "approve")
                 before["mcp_servers"].pop("desktop", None)
                 self.assertEqual(after, before)
+        # Leave the instructions alone and only update the real desktop server.
+        env = "[mcp_servers.desktop.env]\n" + old
+        ask = key.replace("approve", "ask") + "\n"
+        for example, server, expected in (
+            ("[mcp_servers.desktop]", "", key + "\n" + new + 'args = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'),
+            ("[mcp_servers.desktop]\n" + old, '[mcp_servers."desktop"]\n' + old + env, key + "\n" + new + env),
+            ('[mcp_servers."desktop"]', '[mcp_servers.desktop]\n' + ask, ask),
+        ):
+            with self.subTest(example=example, server=server), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                notes = f'developer_instructions = """\n{example}\n"""\n'
+                config.write_text(notes + server)
+                for _ in range(2):
+                    subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
+                    text = config.read_text()
+                    self.assertTrue(text.startswith(notes), text)
+                    self.assertEqual(tomllib.loads(text), tomllib.loads(notes + "[mcp_servers.desktop]\n" + expected))
         # Codex could not read these after the change, so they stay as they are.
-        for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n',
-                     'instructions = """\n[mcp_servers.desktop]\n"""\n',
-                     'instructions = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\ncommand = "x"\n',
-                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
+        for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n'):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
                 config = Path(home) / ".codex/config.toml"
                 config.parent.mkdir()
                 config.write_text(text)
                 self.assertNotEqual(subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, capture_output=True).returncode, 0)
                 self.assertEqual(config.read_text(), text)
+
+    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib, which the PC has")
+    def test_codex_desktop_check_ignores_instruction_examples(self):
+        script = (STICK / "desktop.sh").read_text()
+        check = script[script.index("r 'codex mcp get desktop"):]
+        mocks = """
+r() { bash -c "$1"; }
+codex() { cat >/dev/null; echo "enabled: true"; }
+python3() { "$PYTHON" "$@"; }
+export -f codex python3
+"""
+        for example, real in (("approve", "ask"), ("ask", "approve")):
+            with self.subTest(real=real), tempfile.TemporaryDirectory() as home:
+                config = Path(home) / ".codex/config.toml"
+                config.parent.mkdir()
+                config.write_text(f'developer_instructions = """\n[mcp_servers.desktop]\ndefault_tools_approval_mode = "{example}"\n"""\n'
+                                  f'[mcp_servers.desktop]\ndefault_tools_approval_mode = "{real}"\n')
+                env = {"HOME": home, "PYTHON": sys.executable, "PATH": os.environ["PATH"]}
+                result = subprocess.run(["bash", "-c", mocks + check], env=env, text=True, capture_output=True)
+                self.assertEqual("codex desktop MCP: ok" in result.stdout, real == "approve", result.stdout)
+                self.assertEqual(result.returncode == 0, real == "approve", result.stderr)
 
     def test_desktop_restores_the_main_screen_after_each_viewer_resize(self):
         setup = re.search(r"r '(systemctl --user daemon-reload[^']+)'", (STICK / "desktop.sh").read_text())[1]

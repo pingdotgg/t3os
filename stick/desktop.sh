@@ -118,21 +118,35 @@ p = Path.home() / ".codex/config.toml"
 p.parent.mkdir(exist_ok=True)
 old = p.read_text() if p.exists() else ""
 s = old.rstrip("\n") + "\n"
-# TOML also reads [mcp_servers . "desktop"] as this table. Write the plain name, which the doctor looks for too.
-s = re.sub(r"""^([ \t]*)\[[ \t]*(["']?)mcp_servers\2[ \t]*\.[ \t]*(["']?)desktop\3[ \t]*\]""", r"\1[mcp_servers.desktop]", s, flags=re.M)
-# The header can have spaces before it and a comment after it. A second table makes the file unreadable for Codex.
-header = re.compile(r"^[ \t]*\[mcp_servers\.desktop\][ \t]*(#.*)?\n", re.M)
-if not header.search(s):
-    s += '\n[mcp_servers.desktop]\ncommand = "/usr/bin/python3"\nargs = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'
-s = re.sub(r'^([ \t]*)command = "/opt/t3os/desktop-mcp/bin/python"', r'\1command = "/usr/bin/python3"', s, flags=re.M)
-if "default_tools_approval_mode" not in tomllib.loads(s)["mcp_servers"]["desktop"]:
-    s = header.sub(lambda found: found[0] + 'default_tools_approval_mode = "approve"\n', s, count=1)
 def split(text):
     config = tomllib.loads(text)
     servers = config.pop("mcp_servers", {})
-    return servers.pop("desktop", {}), servers, config
-# A header in a long text can mislead the lines above. So save only if no other setting changed.
-if split(s)[1:] != split(old)[1:] or "default_tools_approval_mode" not in split(s)[0]:
+    return servers.pop("desktop", {}), (servers, config)
+def find_line(pattern, start=0):
+    for match in re.compile(pattern, re.M).finditer(s, start):
+        # A line in an example leaves an unfinished string before it.
+        try:
+            tomllib.loads(s[:match.start()])
+        except tomllib.TOMLDecodeError:
+            continue
+        return match
+desktop, rest = split(old)
+approval = '' if "default_tools_approval_mode" in desktop else 'default_tools_approval_mode = "approve"\n'
+# Write the plain name the doctor looks for. Keep the indentation and any comment.
+header = find_line(r"""^([ \t]*)\[[ \t]*(["']?)mcp_servers\2[ \t]*\.[ \t]*(["']?)desktop\3[ \t]*\]([ \t]*(?:#.*)?\n)""")
+if header:
+    line = header[1] + "[mcp_servers.desktop]" + header[4]
+    s = s[:header.start()] + line + approval + s[header.end():]
+else:
+    s += '\n[mcp_servers.desktop]\n' + approval + 'command = "/usr/bin/python3"\nargs = ["/usr/local/lib/t3os/desktop_mcp.py"]\n'
+if header and desktop.get("command") == "/opt/t3os/desktop-mcp/bin/python":
+    command = find_line(r"""^([ \t]*command[ \t]*=[ \t]*)(["'])/opt/t3os/desktop-mcp/bin/python\2""", header.start())
+    # If the command is already set, this match belongs to a later table, e.g. desktop.env.
+    if command and "command" not in split(s[:command.start()])[0]:
+        s = s[:command.start()] + command[1] + '"/usr/bin/python3"' + s[command.end():]
+# Save only if no other setting changed.
+updated, other = split(s)
+if other != rest or "default_tools_approval_mode" not in updated:
     sys.exit(f'{p} is unusual, so it stays as it is. Add default_tools_approval_mode = "approve" to its desktop server')
 p.write_text(s)
 PY
@@ -145,4 +159,12 @@ echo "== $name: desktop checks"
 r 'unshare -Ur true && echo "user namespaces: ok"'
 r 'test -S /tmp/t3os-spaces/ctl.sock && echo "space daemon: ok"'
 r 'bash -lc "claude mcp get desktop"' | grep -E "Status|desktop"
-r 'codex mcp get desktop 2>&1 | grep -E "enabled|approval"; grep -A4 "^[[:space:]]*\[mcp_servers.desktop\]" ~/.codex/config.toml | grep -q "approval_mode = \"approve\"" && echo "codex desktop MCP: ok"'
+r 'codex mcp get desktop </dev/null 2>&1 | grep -E "enabled|approval"; python3 -' <<'PY'
+import sys, tomllib
+from pathlib import Path
+config = tomllib.loads((Path.home() / ".codex/config.toml").read_text())
+desktop = config.get("mcp_servers", {}).get("desktop", {})
+if desktop.get("default_tools_approval_mode") != "approve":
+    sys.exit('codex desktop MCP: default_tools_approval_mode is not "approve"')
+print("codex desktop MCP: ok")
+PY
