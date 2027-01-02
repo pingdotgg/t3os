@@ -449,8 +449,17 @@ sed 1d "answer$n"
                 self.assertEqual(result.stdout.splitlines()[-1], "ready: 192.0.2.5")
 
     def test_a_pc_can_be_called_t3os(self):
-        answer = "192.0.2.5\nbuild-1\nt3os\nready: x\nrestarted\n"
-        self.assertEqual(self.wait(answer, answer, args=("t3os", "-i", "key")).returncode, 0)
+        working = "192.0.2.5\nbuild-1\nt3os\ninstalling packages\n"
+        ready = "192.0.2.5\nbuild-1\nt3os\nready: ssh sam@t3os\nrestarted\n"
+        for args in (("t3os", "-i", "key"), (), ("-i", "key")):
+            with self.subTest(args=args):
+                result = self.wait(working, ready, ready, args=args)
+                self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.5"), result.stdout + result.stderr)
+        # An already-ready PC called t3os is still skipped when no name is given.
+        old = "192.0.2.5\nbuild-1\nt3os\nready: ssh sam@t3os\nearlier\nrestarted\n"
+        result = self.wait(*[old] * 40, args=())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("skipping t3os (already ready)", result.stdout)
 
     def test_a_pc_still_called_t3os_does_not_hide_the_named_pc(self):
         pending = "192.0.2.5\nbuild-1\nt3os\nfirst boot pending\n"

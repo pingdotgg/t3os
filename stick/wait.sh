@@ -52,10 +52,10 @@ ours() { # <reply of ask>
     say "skipping $its_name (already ready). Give its name to wait for it"
     return 1
   fi
-  if [[ $its_name == t3os && $name != t3os ]]; then
-    # Any PC from this stick can still be called t3os. Save its progress, but
-    # keep looking for our PC and for those that were ready when we started.
-    if [[ -z $address && $1 != *$'\nrestarted' ]]; then pending=${pending:-$1}; fi
+  if [[ $its_name == t3os && $name != t3os && $1 != *$'\nrestarted' ]]; then
+    # Before its last restart, any PC from this stick can still be called t3os.
+    # Save its progress, but keep looking for our PC and for those already ready.
+    if [[ -z $address ]]; then pending=${pending:-$1}; fi
     return 1
   fi
   [[ -z $name || $its_name == "$name" ]] && name=$its_name
