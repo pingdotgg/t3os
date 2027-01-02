@@ -516,15 +516,16 @@ class ParserTests(unittest.TestCase):
     def test_a_second_disk_in_the_volume_group_does_not_ask_for_more_swap(self):
         gb = 2**30
         root = "/dev/mapper/ubuntu--vg-ubuntu--lv"
-
-        def run(cmd):
-            if cmd[0] == "findmnt":
-                return 0, root + "\n", ""
-            # 229 GB with /, and a spare of 931 GB that has only T3 Code's data.
-            return 0, f"  {(229 if f'lv_dm_path={root}' in cmd else 1160) * gb}\n", ""
-        for swap, status in ((28, doctor.OK), (20, doctor.WARN)):
+        # 229 GB with /, and a spare of 931 GB that has only T3 Code's data. Or / is on both disks.
+        for disks, swap, status in (((229,), 28, doctor.OK), ((229,), 20, doctor.WARN),
+                                    ((229, 931), 28, doctor.OK), ((931, 229), 28, doctor.OK)):
+            def run(cmd):
+                if cmd[0] == "findmnt":
+                    return 0, root + "\n", ""
+                sizes = disks if f"lv_dm_path={root}" in cmd else (1160,)
+                return 0, "".join(f"  {size * gb}\n" for size in sizes), ""
             meminfo = f"MemTotal: {16 * 2**20} kB\nSwapTotal: {swap * 2**20} kB\n"
-            with self.subTest(swap=swap), mock.patch.object(doctor, "run", side_effect=run), \
+            with self.subTest(disks=disks, swap=swap), mock.patch.object(doctor, "run", side_effect=run), \
                     mock.patch.object(doctor, "read", return_value=meminfo):
                 self.assertEqual(doctor.limits_swap(None)[0], status)
 
