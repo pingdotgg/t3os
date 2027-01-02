@@ -697,6 +697,12 @@ class UpdateTests(CommandTests):
             t3os.CRASH.write_text(f"{wrong} kernel one\n")
             self.assertIn("after a kernel crash", self.notice())
 
+    def test_notice_after_a_crash_when_the_cache_cannot_be_written(self):
+        self.publish(OLD)
+        t3os.CRASH.write_text(f"{int(time.time())} kernel one\n")
+        with mock.patch.object(t3os, "CACHE", Path("/dev/null/x")):
+            self.assertIn("after a kernel crash", self.notice())
+
     def test_notice_after_a_power_cut_ends_after_a_week(self):
         self.publish(OLD)
         t3os.CRASH.write_text(f"{int(time.time())} unknown one\n")

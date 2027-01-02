@@ -780,18 +780,19 @@ def notice(entries: List[dict]) -> None:
     day after an agent told the user. T3 Code also starts sessions that have no tools and no user, so
     a session that only got the line does not count."""
     state = notice_state()
+    then = "Then run: t3os update told. If you cannot run commands, ignore this."
+    # First: a crash is news also during an update, after a `told` from before it, or when the
+    # cache cannot be written.
+    stopped = crash()
+    if stopped and state.get("crash_told") != stopped.boot:
+        print(f"t3os: {stopped.text} Work from shortly before that can be lost. Tell your user in one line. {then} "
+              "If they ask why: t3os guide catches, and journalctl --list-boots")
     if not recent(state.get("asked")):
         # Saved before the request, so an outage costs one wait a day, in one session.
         state = notice_state(asked=time.time(), newest=None)
         newest = newest_release()
         if newest:
             state = notice_state(newest=list(newest))
-    then = "Then run: t3os update told. If you cannot run commands, ignore this."
-    # Before the checks below: a crash is news also during an update, or after a `told` from before it.
-    stopped = crash()
-    if stopped and state.get("crash_told") != stopped.boot:
-        print(f"t3os: {stopped.text} Work from shortly before that can be lost. Tell your user in one line. {then} "
-              "If they ask why: t3os guide catches, and journalctl --list-boots")
     now, start = (entries[-1] if entries else {}), open_start(entries)
     since = seconds(start.get("time")) if start else 0
     ended = bool(start and stopped and stopped.at >= since)  # a crash ended this update

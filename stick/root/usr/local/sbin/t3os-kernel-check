@@ -43,15 +43,18 @@ if [[ ${3:-} == stop ]]; then
   exit 0
 fi
 if [[ -d $state && -n $boot && $(cat "$state/running" 2>/dev/null) != "$boot" ]]; then
+  logs=$(find "$root/var/lib/systemd/pstore" -name dmesg.txt 2>/dev/null | sort)
   if [[ -e $state/running ]]; then
     cause=unknown
-    # systemd-pstore saves the log of a crash at the start after it.
-    [[ -z $(find "$root/var/lib/systemd/pstore" -name dmesg.txt -newer "$state/running" 2>/dev/null) ]] || cause=kernel
+    # systemd-pstore saves the log of a crash at the start after it. A log that the last start
+    # did not see is from that crash. File times cannot tell, because the clock can be wrong.
+    [[ ! -e $state/pstore-seen || -z $(comm -13 "$state/pstore-seen" - <<<"$logs") ]] || cause=kernel
     echo "$(date +%s) $cause $boot" >"$state/crash"
     chmod 644 "$state/crash"
   fi
+  echo "$logs" >"$state/pstore-seen"
   echo "$boot" >"$state/running"
-  sync "$state/running" "$state" ${cause:+"$state/crash"}
+  sync "$state/pstore-seen" "$state/running" "$state" ${cause:+"$state/crash"}
 fi
 
 mkdir -p "$root/run/issue.d" "$root/run/motd.d"

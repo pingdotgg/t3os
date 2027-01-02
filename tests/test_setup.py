@@ -364,6 +364,10 @@ class KernelCheckTests(unittest.TestCase):
             self.assertEqual(start("four"), ["unknown"], "a normal restart keeps the record")
             crash_log(2000, -5)
             self.assertEqual(start("five"), ["kernel"])
+            os.utime(state / "running", (1000, 1000))  # the last start had a wrong clock
+            self.assertEqual(start("six"), ["unknown"], "a log that an earlier start saw")
+            crash_log(3000, 400 * 86400)
+            self.assertEqual(start("seven"), ["kernel"], "a new log with an old time")
 
 
 class ConfigTests(unittest.TestCase):
