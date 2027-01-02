@@ -37,6 +37,7 @@ SETTINGS = "/etc/t3os/settings"
 DAYS, MAX_DAYS = 7, 90
 PYTEST_DAYS = 3  # pytest itself removes the folder of a dead run after 3 days
 GONE = ".t3os-gone-"
+ST_NOEXEC = getattr(os, "ST_NOEXEC", 8)
 KEY = re.compile(r"[a-zA-Z0-9-]{1,64}")
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}")
 KEEP = re.compile(r"\.keep-([0-9]{1,3})d")
@@ -105,6 +106,20 @@ def read(path: str) -> bytes:
         return b""
 
 
+def mount_table(who: str) -> list:
+    """(device, root, mountpoint) rows from /proc/<who>/mountinfo, as unescaped bytes."""
+    def unescape(raw: bytes) -> bytes:
+        return re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]), raw)
+    rows = [line.split(b" ") for line in read(f"{PROC}/{who}/mountinfo").split(b"\n") if line]
+    return [(row[2], unescape(row[3]).rstrip(b"/"), unescape(row[4]).rstrip(b"/")) for row in rows if len(row) >= 5]
+
+
+def mounted_from(table: list, ours: list) -> list:
+    """Host paths of folders mounted in a namespace, such as a container's bind mounts."""
+    return [place + root[len(top):] for device, root, _ in table for dev, top, place in ours
+            if dev == device and (root + b"/").startswith(top + b"/")]
+
+
 def in_use(bases: list) -> set:
     """Paths of the entries in `bases` that a process uses, or names in its environment or arguments."""
     busy = set()
@@ -122,6 +137,12 @@ def in_use(bases: list) -> set:
                 at = text.find(mark, at)
 
     look(read(f"{PROC}/net/unix"))
+    ours = mount_table("self")
+    for path in mounted_from(ours, ours):
+        look(path)
+    seen = set()
+    with contextlib.suppress(OSError):
+        seen.add(os.readlink(f"{PROC}/self/ns/mnt"))
     for pid in filter(str.isdigit, os.listdir(PROC)):
         if pid == str(os.getpid()):
             continue
@@ -129,6 +150,12 @@ def in_use(bases: list) -> set:
         env = read(f"{p}/environ")
         for text in (env, read(f"{p}/cmdline"), read(f"{p}/maps")):
             look(text)
+        with contextlib.suppress(OSError):
+            space = os.readlink(f"{p}/ns/mnt")
+            if space not in seen:
+                seen.add(space)
+                for path in mounted_from(mount_table(pid), ours):
+                    look(path)
         links = [f"{p}/cwd", f"{p}/root", f"{p}/exe"]
         with contextlib.suppress(OSError):
             links += [f"{p}/fd/{fd}" for fd in os.listdir(f"{p}/fd")]
@@ -144,8 +171,7 @@ def in_use(bases: list) -> set:
 
 
 def mounts() -> list:
-    lines = os.fsdecode(read(f"{PROC}/self/mountinfo")).split("\n")
-    return [re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split(" ")[4]) for line in lines if line]
+    return [os.fsdecode(place or b"/") for _, _, place in mount_table("self")]
 
 
 def walk(path: str, device: int):
@@ -153,6 +179,8 @@ def walk(path: str, device: int):
     st = os.lstat(path)
     if st.st_dev != device:
         raise OSError(f"{path} is on another volume")
+    if stat.S_ISDIR(st.st_mode) and st.st_uid != os.geteuid():
+        raise OSError(f"{path} belongs to another account")
     yield path, st
     if stat.S_ISDIR(st.st_mode):
         for name in os.listdir(path):
@@ -220,8 +248,10 @@ def old_entries(base: str, now: float, pytest: bool = False) -> list:
             st = os.lstat(path)
             if pytest:
                 old = not pytest_runs(path) and expired(path, PYTEST_DAYS, now)
-            else:  # GONE: a cleanup that was cut off
-                old = name.startswith(GONE) or expired(path, life(path), now)
+            elif name.startswith(GONE):  # a cleanup that was cut off; check ownership before retrying
+                old = all(True for _ in walk(path, os.lstat(base).st_dev))
+            else:
+                old = expired(path, life(path), now)
             if old:
                 found.append((path, st))
     return found
@@ -232,7 +262,7 @@ def clean(found: list, busy: set) -> None:
         if path in busy:
             continue
         with guarded(path):
-            if path.startswith(ROOT + "/"):
+            if path.startswith(ROOT + "/") and not os.path.basename(path).startswith(GONE):
                 # Move it aside under the lock, so that a session that starts now gets a new one.
                 gone = f"{os.path.dirname(path)}/{GONE}{secrets.token_hex(4)}"
                 with locked():
@@ -250,7 +280,7 @@ def larger_home() -> bool:
     home = os.path.dirname(ROOT)
     return (os.stat(home).st_dev != os.stat("/").st_dev and
             shutil.disk_usage(home).total > shutil.disk_usage("/").total and
-            not os.statvfs(home).f_flag & os.ST_NOEXEC)
+            not os.statvfs(home).f_flag & ST_NOEXEC)
 
 
 def setup(user) -> None:

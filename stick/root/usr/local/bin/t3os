@@ -662,7 +662,7 @@ def update(args: argparse.Namespace) -> None:
         append({"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **line, "by": agent()})
     if args.action != "start":  # an agent can die in the middle, and then the next session must hear about it
         try:
-            notice_state(told=time.time())
+            notice_state(update_told=time.time())
         except OSError as error:  # the record is saved, and a second try would find no open update
             print(f"The update record is saved. Only the notice cache could not be written: {error}", file=sys.stderr)
     print(f"{test_note()}Recorded: {line['kind']}. This PC runs {label(line)}.")
@@ -789,7 +789,8 @@ def notice(entries: List[dict]) -> None:
     now, start = (entries[-1] if entries else {}), open_start(entries)
     if start and time.time() - seconds(start.get("time")) < 3600:
         return  # it can still run
-    if recent(state.get("told")) and state["told"] > (seconds(start.get("time")) + 1 if start else 0):
+    told = max((t for t in (state.get("told"), state.get("update_told")) if recent(t)), default=0.0)
+    if told and told > (seconds(start.get("time")) + 1 if start else 0):
         return
     declined = [(e.get("target") or {}).get("version") for e in entries if e.get("kind") == "update-declined"]
     version = (state.get("newest") or [None])[0]

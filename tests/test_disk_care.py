@@ -175,6 +175,47 @@ class ScratchTests(Base):
         (self.proc / "self/mountinfo").write_text(f"40 30 8:1 / {path}/deep rw - ext4 /dev/x rw\n")
         self.assertEqual(self.clean(8), ["plain"])
 
+    def test_a_container_bind_mount_keeps_the_folder(self):
+        for name in ("bound", "hostbound", "escaped", "free"):
+            self.make(name)
+        (self.proc / "self/ns").mkdir(parents=True)
+        (self.proc / "self/ns/mnt").symlink_to("mnt:[1]")
+        (self.proc / "self/mountinfo").write_text(
+            f"30 1 8:2 / {self.root.parent} rw - xfs /dev/x rw\n"
+            f"40 30 8:2 /s/hostbound/deep /srv/data rw - xfs /dev/x rw\n"
+        )
+        self.process(900001)
+        (self.proc / "900001/ns").mkdir(parents=True)
+        (self.proc / "900001/ns/mnt").symlink_to("mnt:[2]")
+        (self.proc / "900001/mountinfo").write_text(
+            "55 40 8:2 /s/bound/deep /mnt/data rw - xfs /dev/x rw\n"
+            r"56 40 8:2 /s/escaped/sub\040dir /mnt/other rw - xfs /dev/x rw" + "\n"
+        )
+        self.assertEqual(self.clean(8), ["bound", "escaped", "hostbound"])
+
+    def test_a_folder_with_another_accounts_subdir_stays_whole(self):
+        owned = self.make("owned")
+        (owned / "r").mkdir()
+        (owned / "r/x").write_text("root")
+        stuck = self.make(".t3os-gone-stuck")
+        (stuck / "r").mkdir()
+        (stuck / "r/x").write_text("root")
+        self.make("free")
+        lstat = os.lstat
+
+        def foreign(p, *a, **k):
+            st = lstat(p, *a, **k)
+            if str(p).endswith("/r"):
+                return mock.Mock(st_dev=st.st_dev, st_mode=st.st_mode, st_uid=os.geteuid() + 1,
+                                 st_mtime=st.st_mtime, st_ctime=st.st_ctime,
+                                 st_ino=st.st_ino, st_ctime_ns=st.st_ctime_ns)
+            return st
+
+        with mock.patch.object(os, "lstat", foreign):
+            self.assertEqual(self.clean(8), [".t3os-gone-stuck", "owned"])
+        self.assertTrue((owned / "deep/file").exists())
+        self.assertTrue((stuck / "r/x").exists())
+
     def test_a_folder_taken_again_during_cleanup_stays(self):
         path = self.make("plain")
         found = scratch.old_entries(str(self.root), time.time() + 8 * DAY)
@@ -226,7 +267,7 @@ class ScratchTests(Base):
             return self.root.exists()
         self.assertFalse(check(1, 500))
         self.assertFalse(check(2, 50))
-        self.assertFalse(check(2, 500, os.ST_NOEXEC))
+        self.assertFalse(check(2, 500, scratch.ST_NOEXEC))
         self.assertTrue(check(2, 500))
 
 
@@ -344,6 +385,37 @@ class NoticeTests(Base):
         self.full["/t3"] = 85
         with mock.patch.object(t3os, "VOLUMES", [(str(self.tmp / "missing"), "m", "m"), ("/t3", "t3", "x")]):
             self.assertIn("t3 is 85% full", self.notice())
+
+    def test_update_actions_do_not_silence_disk_notices(self):
+        history = self.tmp / "history.jsonl"
+        old = t3os.Release("0.0.1", "alpha", "a" * 40)
+        new = t3os.Release("0.0.2", "alpha", "b" * 40)
+        start = {"time": "2026-12-22T03:10:00Z", "kind": "update-started", "version": old.version, "stage": old.stage,
+                 "commit": old.commit, "modified": False, "target": new._asdict(), "attempt": 2}
+        history.write_text(json.dumps({"time": "2026-12-22T03:00:00Z", "kind": "install", "version": old.version,
+                                       "stage": old.stage, "commit": old.commit, "modified": False}) + "\n" +
+                           json.dumps(start) + "\n")
+
+        def fake_append(entry):
+            with history.open("a") as f:
+                f.write(json.dumps(entry) + "\n")
+
+        with mock.patch.object(t3os, "HISTORY", history), mock.patch.object(t3os, "append", fake_append), \
+                mock.patch.object(t3os, "newest_release", lambda: new), \
+                mock.patch.object(sys, "argv", ["t3os", "update", "stopped", "paused", "--attempt", "2"]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(t3os.main(), 0)
+            self.full["/home"] = 90
+            out = self.notice()
+            self.assertIn("/home is 90% full", out)
+            self.assertNotIn("0.0.2 is out", out)
+            with mock.patch.object(sys, "argv", ["t3os", "update", "told"]), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(t3os.main(), 0)
+            self.assertEqual(self.notice(), "")
+            with mock.patch.object(t3os.time, "time", return_value=time.time() + DAY + 1):
+                out = self.notice()
+            self.assertIn("/home is 90% full", out)
+            self.assertIn("0.0.2 is out", out)
 
 
 if __name__ == "__main__":
