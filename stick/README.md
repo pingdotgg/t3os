@@ -183,6 +183,9 @@ our own.
 - At each start, `t3os-kernel-check` looks for a crash of the running kernel and
   for a network card without a driver. It shows an error on the console, at SSH
   login and in the doctor. It never changes the kernel.
+- The same service keeps `/var/lib/t3os/running` on the disk until a normal shutdown.
+  A start that finds it writes the time to `/var/lib/t3os/crash`. `t3os info` and the
+  notice at the start of an agent session then say so.
 - Ubuntu's own Linux 7.0 is installed too. [Known catches](../README.md#known-catches)
   says how to use it.
 
@@ -287,5 +290,5 @@ The main files in `root/`:
 | `etc/t3os/firewall.nft` | The [firewall](../docs/security.md#the-firewall). `t3os-firewall.service` loads it before the network starts |
 | `etc/claude-code/managed-settings.json`, `etc/codex/hooks.json` | What runs when a session starts: `t3os update --notice`, and for Claude Code also `agent-shell.sh` |
 | `usr/local/sbin/net-watchdog` | Repairs a lost network. It never restarts the PC |
-| `usr/local/sbin/t3os-kernel-check` | The kernel error at each start |
+| `usr/local/sbin/t3os-kernel-check` | The kernel error at each start, and the record of a start after a crash |
 | `etc/sysctl.d/90-t3os.conf` | Restart after a crash, more file watchers, sandboxes for browsers |

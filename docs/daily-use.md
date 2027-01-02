@@ -100,6 +100,9 @@ ssh t3os sudo poweroff
 A short press on the power button does nothing. In a VM it turns t3os off, so that
 the host can stop the VM cleanly. T3 Code starts again by itself after a restart.
 
+If the PC crashed, hung or lost power, an agent tells you at its next start, and
+`t3os info` shows it for a week. Work from shortly before that can be lost.
+
 After a power cut the PC [may stay off](../README.md#the-pc-stays-off-after-a-power-cut).
 
 ## Which version it runs

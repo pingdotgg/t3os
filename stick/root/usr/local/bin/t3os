@@ -54,6 +54,8 @@ RELEASE_TEXT = Path("/usr/local/lib/t3os/release")
 GUIDE = Path("/usr/local/share/t3os/guide")  # the guide from the install, for offline use
 DOCTOR = Path("/usr/local/bin/t3os-doctor")
 WIFI = Path("/etc/t3os/wifi.yaml")
+PROC = Path("/proc")
+CRASH = Path("/var/lib/t3os/crash")  # t3os-kernel-check writes it after a start that followed no shutdown
 CACHE = Path.home() / ".cache/t3os"
 DRAFTS = Path.home() / ".local/state/t3os/feedback"
 
@@ -266,6 +268,27 @@ def compare(now: dict, newest: Optional[Release]) -> str:
     return f"Newest release: {newest}. See what changed: t3os update"
 
 
+class Crash(NamedTuple):
+    at: int
+    boot: str
+    text: str
+
+
+def crash() -> Optional[Crash]:
+    """The last start of this PC after a crash or a power cut, for a week."""
+    found = re.fullmatch(r"(\d{1,10}) (kernel|unknown) ([\w-]+)", first_line(str(CRASH)))
+    if not found:
+        return None
+    at, up = int(found[1]), first_line(str(PROC / "uptime"), r"^(\d+)")
+    if up and found[3] == first_line(str(PROC / "sys/kernel/random/boot_id")):
+        at = int(time.time()) - int(up)  # the clock can have been wrong at the start
+    if not 0 <= time.time() - at < 7 * 86400:
+        return None
+    when = datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    how = "after a kernel crash" if found[2] == "kernel" else "after it stopped without a shutdown (crash, hang or power cut)"
+    return Crash(at, found[3], f"This PC started again on {when} {how}.")
+
+
 def info(_: argparse.Namespace) -> None:
     entries, broken = history()
     if entries:
@@ -298,6 +321,9 @@ def info(_: argparse.Namespace) -> None:
     cpu = first_line("/proc/cpuinfo", r"^model name\s*:(.*)$")
     memory = int(first_line("/proc/meminfo", r"^MemTotal:\s*(\d+)") or 0) / 1e6
     print(f"PC: {hardware()}, {cpu}, {os.cpu_count()} threads, {memory:.0f} GB RAM, Linux {os.uname().release}")
+    stopped = crash()
+    if stopped:
+        print(stopped.text)
     drafts = [d for d in read_drafts() if not d.get("sent")]
     if drafts:
         print(f"Feedback drafts that wait for a yes or no from your user: {len(drafts)}. See: t3os feedback list")
@@ -600,11 +626,14 @@ def update(args: argparse.Namespace) -> None:
     if args.action == "show":
         return show_update(entries)
     if args.action == "told":
+        stopped = crash()
         try:
-            notice_state(told=time.time())
+            # Its own key, because the end of an update also sets `told`.
+            notice_state(told=time.time(), **({"crash_told": stopped.boot} if stopped else {}))
         except OSError as error:
             raise Stop(f"Could not save this, so new sessions can repeat the notice: {error}")
-        print("Saved. New sessions get no notice about updates for a day.")
+        print("Saved. New sessions get no notice about updates for a day" +
+              (", and none about this crash." if stopped else "."))
         return
     if not entries:
         raise Stop(f"There is no record in {HISTORY}. UPDATING.md says how to start one: t3os update")
@@ -751,6 +780,13 @@ def notice(entries: List[dict]) -> None:
     day after an agent told the user. T3 Code also starts sessions that have no tools and no user, so
     a session that only got the line does not count."""
     state = notice_state()
+    then = "Then run: t3os update told. If you cannot run commands, ignore this."
+    # First: a crash is news also during an update, after a `told` from before it, or when the
+    # cache cannot be written.
+    stopped = crash()
+    if stopped and state.get("crash_told") != stopped.boot:
+        print(f"t3os: {stopped.text} Work from shortly before that can be lost. Tell your user in one line. {then} "
+              "If they ask why: t3os guide catches, and journalctl --list-boots")
     if not recent(state.get("asked")):
         # Saved before the request, so an outage costs one wait a day, in one session.
         state = notice_state(asked=time.time(), newest=None)
@@ -758,13 +794,16 @@ def notice(entries: List[dict]) -> None:
         if newest:
             state = notice_state(newest=list(newest))
     now, start = (entries[-1] if entries else {}), open_start(entries)
-    if start and time.time() - seconds(start.get("time")) < 3600:
+    since = seconds(start.get("time")) if start else 0
+    ended = bool(start and stopped and stopped.at >= since)  # a crash ended this update
+    if ended:
+        since = max(since, stopped.at)
+    elif start and time.time() - since < 3600:
         return  # it can still run
-    if recent(state.get("told")) and state["told"] > (seconds(start.get("time")) + 1 if start else 0):
+    if recent(state.get("told")) and state["told"] > (since + 1 if start else 0):
         return
     declined = [(e.get("target") or {}).get("version") for e in entries if e.get("kind") == "update-declined"]
     version = (state.get("newest") or [None])[0]
-    then = "Then run: t3os update told. If you cannot run commands, ignore this."
     if start:
         print(f"t3os: an update to {label(start.get('target') or {})} started on {start.get('time')} and has no end. "
               f"Details: t3os info. If your user knows nothing about it, tell them in one line. {then}")

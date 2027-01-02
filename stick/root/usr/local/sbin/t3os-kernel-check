@@ -4,7 +4,8 @@
 # runs it at boot. The error shows on the console, which needs no network, at
 # SSH login, and in t3os-doctor. It never changes the kernel. A crash error goes
 # away when the box runs another kernel.
-# $1 is a fake root for tests.
+# It also records each start that followed no shutdown, for the `t3os` command.
+# $1 is a fake root for tests. $3 is "stop" at a normal shutdown.
 set -uo pipefail
 root=${1:-}
 kernel=${2:-$(uname -r)}
@@ -25,6 +26,36 @@ for dev in "$root"/sys/bus/pci/devices/*; do
   name=$(lspci -s "${dev##*/}" 2>/dev/null | cut -d' ' -f2- | cut -c1-70)
   errors+=("No working driver for ${name:-network card ${dev##*/}}")
 done
+
+# The service removes this file at a normal shutdown. If it is still here from an
+# earlier start, that run ended in a crash, a hang or a power cut. The record stays
+# on the disk, so a later normal restart does not hide it.
+state=$root/var/lib/t3os
+boot=$(cat "$root/proc/sys/kernel/random/boot_id" 2>/dev/null)
+# The clock can be wrong at a start. So the record also has the ID of the start, and a
+# normal shutdown writes the time again, from the clock as it is then.
+if [[ ${3:-} == stop ]]; then
+  if read -r _ cause id 2>/dev/null <"$state/crash" && [[ $id == "$boot" ]]; then
+    read -r up _ <"$root/proc/uptime"
+    echo "$(($(date +%s) - ${up%.*})) $cause $boot" >"$state/crash"
+  fi
+  rm -f "$state/running"
+  exit 0
+fi
+if [[ -d $state && -n $boot && $(cat "$state/running" 2>/dev/null) != "$boot" ]]; then
+  logs=$(find "$root/var/lib/systemd/pstore" -name dmesg.txt 2>/dev/null | sort)
+  if [[ -e $state/running ]]; then
+    cause=unknown
+    # systemd-pstore saves the log of a crash at the start after it. A log that the last start
+    # did not see is from that crash. File times cannot tell, because the clock can be wrong.
+    [[ ! -e $state/pstore-seen || -z $(comm -13 "$state/pstore-seen" - <<<"$logs") ]] || cause=kernel
+    echo "$(date +%s) $cause $boot" >"$state/crash"
+    chmod 644 "$state/crash"
+  fi
+  echo "$logs" >"$state/pstore-seen"
+  echo "$boot" >"$state/running"
+  sync "$state/pstore-seen" "$state/running" "$state" ${cause:+"$state/crash"}
+fi
 
 mkdir -p "$root/run/issue.d" "$root/run/motd.d"
 out=$root/run/t3os-kernel-error
