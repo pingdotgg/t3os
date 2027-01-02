@@ -9,7 +9,7 @@
 - At the login page of a website, ask your user to sign in on your screen, not in chat. Give them the address from `screen_info`. The VNC password is in `~/.config/t3os/vnc-password` on the computer that they used for the setup. The login is gone 30 minutes after your session ends.
 - Browser and Electron sandboxes work. Do not add `--no-sandbox`.
 - Use `~/Code` for repos and `~/.cache` for large temporary files. `/tmp` is on the root disk, which is small on most boxes.
-- If `TMPDIR` is in `/home/.tmp`, put large temporary files there. The folder is deleted after 7 days without changes. `t3os-scratch 30` keeps it for 30 days (1 to 90), and `t3os-scratch 30 my-build` prints a named folder that other sessions can use. If a test needs `/tmp`, run `env -u TMPDIR <command>`.
+- If `TMPDIR` is in `/home/.tmp`, put large temporary files there. The folder is deleted after 7 days without changes. `t3os-scratch 30` prints a folder that stays for 30 days (1 to 90), and `t3os-scratch 30 my-build` prints a named one that other sessions can use. Put files to keep longer in the printed folder. If a test needs `/tmp`, run `env -u TMPDIR <command>`.
 - Check space with `df -h / ~ ~/.t3/userdata`. T3 Code data can fill its own volume. Keep large builds in the worktree. Use `cp --reflink=auto` for copies on the same file system.
 - To run Python on another box, send it on stdin: `ssh host 'python3 -' < script.py`. In a shell, a stray `import` line starts a screenshot tool that can block the screen.
 - Before a large build, check `nproc`, `free -h` and `cat /proc/pressure/{cpu,memory}`. Other agents share this host.

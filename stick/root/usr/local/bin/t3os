@@ -778,14 +778,11 @@ def notice(entries: List[dict]) -> None:
     a session that only got the line does not count."""
     state = notice_state()
     then = "Then run: t3os update told. If you cannot run commands, ignore this."
+    if not recent(state.get("told")):
+        disk_notice(then)  # first: a full /home also stops the writes below, and an update can fill it
     if not recent(state.get("asked")):
-        try:
-            # Saved before the request, so an outage costs one wait a day, in one session.
-            state = notice_state(asked=time.time(), newest=None)
-        except OSError:
-            if not recent(state.get("told")):
-                disk_notice(then)  # a full /home also stops this write
-            raise
+        # Saved before the request, so an outage costs one wait a day, in one session.
+        state = notice_state(asked=time.time(), newest=None)
         newest = newest_release()
         if newest:
             state = notice_state(newest=list(newest))
@@ -796,7 +793,6 @@ def notice(entries: List[dict]) -> None:
         return
     declined = [(e.get("target") or {}).get("version") for e in entries if e.get("kind") == "update-declined"]
     version = (state.get("newest") or [None])[0]
-    disk_notice(then)
     if start:
         print(f"t3os: an update to {label(start.get('target') or {})} started on {start.get('time')} and has no end. "
               f"Details: t3os info. If your user knows nothing about it, tell them in one line. {then}")

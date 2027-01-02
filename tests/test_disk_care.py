@@ -321,6 +321,25 @@ class NoticeTests(Base):
         with mock.patch.object(t3os, "CACHE", Path("/dev/null/x")):
             self.assertIn("/home is 100% full, 0 GB free", self.notice())
 
+    def test_notice_during_an_update(self):
+        self.full["/home"] = 100
+        started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
+        with mock.patch.object(t3os, "open_start", lambda entries: {"time": started}):
+            self.assertIn("/home is 100% full", self.notice())
+            t3os.notice_state(told=time.time())
+            self.assertEqual(self.notice(), "")
+
+    def test_notice_when_the_disk_fills_during_the_request(self):
+        self.full["/home"] = 99
+        real = t3os.notice_state
+
+        def save(**change):
+            if change.get("newest"):
+                raise OSError("No space left on device")
+            return real(**change)
+        with mock.patch.object(t3os, "notice_state", save), mock.patch.object(t3os, "newest_release", lambda: ("1", "", "")):
+            self.assertIn("/home is 99% full", self.notice())
+
     def test_a_broken_volume_is_skipped(self):
         self.full["/t3"] = 85
         with mock.patch.object(t3os, "VOLUMES", [(str(self.tmp / "missing"), "m", "m"), ("/t3", "t3", "x")]):
