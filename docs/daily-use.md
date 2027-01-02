@@ -167,6 +167,10 @@ ssh -t t3os 'sudo tailscale up --operator=$USER'
 stick/desktop.sh t3os
 ```
 
+The login banner keeps the old text after you join, also the `no Tailscale key on the stick`
+one: it is written once at first boot. `t3os doctor` shows the real state
+(`boot.tailscale`), and a rerun of first boot writes the banner again.
+
 **The PC does not answer.** Look at its screen. It shows its address and an error,
 if there is one. On your own network, try `ssh -o HostName=t3os.local t3os`.
 `stick/find.sh` searches your network for the PC. You cannot log in at its own

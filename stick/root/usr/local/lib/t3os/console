@@ -31,9 +31,15 @@ case $status in
     color=$yellow_bar title="A STEP FAILED. IT TRIES AGAIN BY ITSELF"
     text="You do not have to do anything yet. Is this still here in 15 minutes? Then give
   your agent a photo of this screen." ;;
-  incomplete*|"dev tools incomplete"*|ready:*"(Tailscale not joined:"*)
+  incomplete*|"dev tools incomplete"*)
     color=$yellow_bar title="READY, BUT SOMETHING IS MISSING"
     text="The PC works. Give your agent a photo of this screen, and it installs the rest." ;;
+  # First boot writes this banner once, so it stays old after a manual Tailscale join.
+  ready:*"(Tailscale not joined:"*)
+    color=$yellow_bar title="TAILSCALE NOT JOINED AT FIRST BOOT"
+    text="The PC works on the local network. Give your agent a photo of this screen,
+  and it joins Tailscale. This banner does not change after you join: see
+  boot.tailscale in t3os doctor --json." ;;
   ready*)
     color=$green_bar title="READY"
     text="You can take away the screen and the keyboard. Your agent does the rest." ;;
