@@ -226,6 +226,12 @@ class ScopedPkillProcessTests(unittest.TestCase):
                     self.assertIn(f"killed (pid {mine.pid})", done.stdout)
                 if "-cf" in args:
                     self.assertEqual(done.stdout, "1\n")
+        mine = self.start(**me)
+        for args in (("--signal", "0", "-TERM"), ("-TERM", "--signal=0")):
+            self.assertEqual(self.pkill(*args, "-f", pattern, **me).returncode, 0)
+        for args in (("-9", "-TERM"), ("-9", "-io")):  # /usr/bin/pkill reads -io as two options
+            self.assertEqual(self.pkill(*args, "-f", pattern, **me).returncode, 2)
+        self.assertIsNone(mine.poll())
         done = self.pkill("-q", "1", "-f", pattern, **me)
         self.assertEqual(done.returncode, 2)
         self.assertIn("/usr/bin/pkill -q 1", done.stderr)

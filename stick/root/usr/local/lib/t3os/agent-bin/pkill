@@ -56,7 +56,7 @@ def number(name):
 
 def parse(args):
     """(signal, options for pgrep, set of 'noec' that were given)."""
-    sig, keep, mode, rest, given = signal.SIGTERM, [], set(), list(args), False
+    sig, short, keep, mode, rest, given = None, None, [], set(), list(args), False
 
     def value():
         if not rest:
@@ -105,7 +105,9 @@ def parse(args):
             keep.append(arg)
             given = True
         elif number(arg[1:]) is not None:
-            sig = number(arg[1:])
+            if short is not None:
+                raise Unknown  # pkill takes the first as the signal and reads the second as options
+            short = number(arg[1:])
         else:
             for i, flag in enumerate(arg[1:], 2):
                 if flag in VALUED:
@@ -120,6 +122,8 @@ def parse(args):
         if not mode & {"n", "o"}:
             raise Nothing
         keep = [*keep, ".*"]  # pkill takes -n or -o alone, and pgrep needs a pattern with neither
+    if sig is None:  # --signal wins over -TERM in any order
+        sig = signal.SIGTERM if short is None else short
     if "-H" in keep:
         keep = [f"--signal={int(sig)}", *keep]
     return sig, keep, mode
