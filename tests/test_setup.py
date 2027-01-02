@@ -448,6 +448,18 @@ sed 1d "answer$n"
                 self.assertIn(step, result.stdout.splitlines()[-2])
                 self.assertEqual(result.stdout.splitlines()[-1], "ready: 192.0.2.5")
 
+    def test_the_folder_of_the_host_key_can_have_a_space(self):
+        ask = re.search(r"^ask\(\) \{.*?^\} 2>/dev/null$", (STICK / "wait.sh").read_text(), re.M | re.S)[0]
+        known = "/srv/office pc/known_hosts"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "ssh").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+            (Path(tmp) / "ssh").chmod(0o755)
+            result = subprocess.run(["bash", "-c", f"{ask}\nuser=sam known=$1; ask 192.0.2.5", "ask", known],
+                                    env={"HOME": tmp, "PATH": f"{tmp}:{os.environ['PATH']}"}, capture_output=True, text=True)
+        option = re.search("^UserKnownHostsFile=(.*)$", result.stdout, re.M)
+        # ssh takes a list of files here, and splits it at spaces that are not in quotes.
+        self.assertEqual(shlex.split(option[1]), [known])
+
     def test_a_pc_can_be_called_t3os(self):
         answer = "192.0.2.5\nbuild-1\nt3os\nready: x\nrestarted\n"
         self.assertEqual(self.wait(answer, answer, args=("t3os", "-i", "key")).returncode, 0)

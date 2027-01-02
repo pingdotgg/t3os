@@ -31,10 +31,11 @@ ask() { # <address> [<ssh option>]...
   local address=$1
   shift
   # A PC with a busy disk can take the connection and then say nothing, so stop after
-  # 30 seconds. macOS has no `timeout`.
+  # 30 seconds. macOS has no `timeout`. ssh splits the list of known_hosts files at spaces,
+  # so the path needs quotes of its own.
   python3 -c 'import os, signal, sys; signal.alarm(30); os.execvp("ssh", ["ssh", *sys.argv[1:]])' \
     -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o StrictHostKeyChecking=yes \
-    -o UserKnownHostsFile="$known" "$@" "$user@$address" '
+    -o UserKnownHostsFile="\"$known\"" "$@" "$user@$address" '
     cat /etc/t3os/build-id; hostname; echo "$(sed -n "s/^  t3os: //p" /etc/issue /etc/issue.d/t3os.issue)"
     if [ -e /var/lib/t3os/done ] && [ "$(systemctl show -p ConditionResult --value t3os-firstboot)" = no ]; then
       [ "$(cut -d. -f1 /proc/uptime)" -le '"$((SECONDS + 30))"' ] || echo earlier
