@@ -754,5 +754,67 @@ class GitTmpPacksTests(unittest.TestCase):
         self.assertEqual((status, detail), (doctor.WARN, "1 leftover git tmp_pack files, 26 GB"))
 
 
+class T3ProjectsTests(unittest.TestCase):
+    def _box(self, home: Path, t3: Path) -> doctor.Box:
+        box = object.__new__(doctor.Box)
+        box.linux = True
+        box.home = home
+        box.t3 = t3
+        box.env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        box.path = box.env["PATH"]
+        return box
+
+    def _init_db(self, db_path: Path, rows) -> None:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = doctor.sqlite3.connect(str(db_path))
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_root TEXT, deleted_at TEXT)")
+        for pid, title, ws, deleted in rows:
+            conn.execute("INSERT INTO projection_projects VALUES (?, ?, ?, ?)", (pid, title, ws, deleted))
+        conn.commit()
+        conn.close()
+
+    def test_skips_when_no_t3_database(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(doctor.jobs_t3_projects(self._box(root, root / ".t3")), (doctor.SKIP, "no T3 database"))
+
+    def test_reports_counts_only_without_leaking_project_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            t3 = root / ".t3"
+            good = root / "code/secret-good-app"
+            nopush = root / "code/secret-nopush-app"
+            missing = root / "code/secret-gone-app"
+            for repo, push_url in ((good, None), (nopush, "DISABLED_never_push_to_github")):
+                repo.mkdir(parents=True)
+                subprocess.run(["git", "init", str(repo)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/acme/repo.git"], check=True)
+                if push_url:
+                    subprocess.run(["git", "-C", str(repo), "remote", "set-url", "--push", "origin", push_url], check=True)
+
+            self._init_db(t3 / "userdata/statev2.sqlite", [
+                ("p0", "No project", str(t3 / "scratch"), None),
+                ("p1", "SecretGood", str(good), None),
+                ("p2", "SecretNoPush", str(nopush), None),
+                ("p3", "SecretGone", str(missing), None),
+                ("p4", "DeletedProj", str(root / "code/deleted"), "2027-01-01T00:00:00Z"),
+            ])
+            status, detail = doctor.jobs_t3_projects(self._box(root, t3))
+        self.assertEqual((status, detail), (doctor.WARN, "3 registered: 1 missing workspace, 1 push disabled"))
+        self.assertNotIn("secret", detail.lower())
+
+    def test_ok_when_all_registered_workspaces_healthy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            t3 = root / ".t3"
+            good = root / "code/ok-repo"
+            good.mkdir(parents=True)
+            subprocess.run(["git", "init", str(good)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", str(good), "remote", "add", "origin", "git@github.com:acme/ok.git"], check=True)
+            self._init_db(t3 / "userdata/statev2.sqlite", [("p1", "OkRepo", str(good), None)])
+            self.assertEqual(doctor.jobs_t3_projects(self._box(root, t3)), (doctor.OK, "1 registered"))
+
+
 if __name__ == "__main__":
     unittest.main()

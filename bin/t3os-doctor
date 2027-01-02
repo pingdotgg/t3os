@@ -31,6 +31,7 @@ import select
 import shutil
 import signal
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -40,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 OK, WARN, FAIL, SKIP = "ok", "WARN", "FAIL", "-"
 RANK = {SKIP: 0, OK: 1, WARN: 2, FAIL: 3}
@@ -1009,6 +1011,78 @@ def version_status(history: str, newest: str) -> Result:
 
 
 # jobs: supervised long-running work
+
+
+_SSH_SCP_REMOTE = re.compile(r"^(?:[^@/\s]+@)?[A-Za-z0-9._-]+:.+$")
+_DISABLED_PUSH_REMOTE = re.compile(r"^(?:disabled\b|no[_-]?push\b|none$)", re.IGNORECASE)
+
+
+def push_remote_disabled(push_url: str, fetch_url: str) -> bool:
+    if not push_url:
+        return bool(fetch_url)
+    raw = push_url.strip()
+    if _DISABLED_PUSH_REMOTE.match(raw):
+        return True
+    return "://" not in raw and not _SSH_SCP_REMOTE.match(raw) and not raw.startswith("/")
+
+
+@check("jobs", "t3-projects")
+def jobs_t3_projects(box: Box) -> Result:
+    db_path = box.t3 / "userdata/statev2.sqlite"
+    if not db_path.is_file():
+        return SKIP, "no T3 database"
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{quote(str(db_path))}?mode=ro", uri=True, timeout=2.0, isolation_level=None)
+        conn.execute("PRAGMA busy_timeout = 2000")
+        conn.execute("PRAGMA query_only = ON")
+        conn.execute("BEGIN DEFERRED")
+        try:
+            rows = conn.execute(
+                "SELECT title, workspace_root FROM projection_projects WHERE deleted_at IS NULL"
+            ).fetchall()
+        finally:
+            conn.execute("ROLLBACK")
+    except sqlite3.Error as exc:
+        return WARN, f"cannot read T3 database: {last_line(str(exc)) or type(exc).__name__}"
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+    scratch = os.path.normpath(str(box.t3 / "scratch"))
+    git_bin = box.which("git")
+    git_env = {**box.env, "GIT_TERMINAL_PROMPT": "0"}
+    total = missing_ws = push_disabled = 0
+    deadline = time.monotonic() + 10
+    for title, ws_root in rows:
+        if not ws_root or title == "No project" or os.path.normpath(ws_root) == scratch:
+            continue
+        total += 1
+        ws_path = Path(ws_root)
+        if not ws_path.exists():
+            missing_ws += 1
+            continue
+        if not git_bin or time.monotonic() > deadline:
+            continue
+        rc, fetch_out, _ = run([git_bin, "-C", ws_root, "remote", "get-url", "origin"], env=git_env, timeout=3)
+        if rc != 0 or not fetch_out.strip():
+            continue
+        rc_p, push_out, _ = run([git_bin, "-C", ws_root, "remote", "get-url", "--push", "origin"], env=git_env, timeout=3)
+        if push_remote_disabled(push_out.strip() if rc_p == 0 else "", fetch_out.strip()):
+            push_disabled += 1
+
+    # Counts only: project names and workspace paths are private under --share.
+    problems = []
+    if missing_ws:
+        problems.append(f"{missing_ws} missing workspace")
+    if push_disabled:
+        problems.append(f"{push_disabled} push disabled")
+    if problems:
+        return WARN, f"{total} registered: " + ", ".join(problems)
+    return OK, f"{total} registered"
 
 
 @check("jobs", "t3-local", linux_only=True)
