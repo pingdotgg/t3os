@@ -160,6 +160,8 @@ class ScopedPkillTests(unittest.TestCase):
                 1002: ("python3\n", "CODEX_SESSION_ID=sess1\0CODEX_THREAD_ID=sub1\0", ""),
                 1003: ("python3\n", "CODEX_SESSION_ID=sess2\0CODEX_THREAD_ID=other\0", ""),
                 1004: ("chrome\n", "", "0::/t3os.slice/t3os-space-7.slice/x.service\n"),
+                # A job in a tmux server that started before tmux.conf cleared CODEX_SESSION_ID.
+                1005: ("python3\n", "CODEX_SESSION_ID=sess1\0", ""),
             }
             for pid, (comm, environ, cgroup) in entries.items():
                 p = proc / str(pid)
@@ -181,7 +183,7 @@ class ScopedPkillTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(killed, [(1002, signal.SIGTERM), (1004, signal.SIGTERM)])
             self.assertEqual(sorted(opened), sorted(closed))
-            self.assertIn("left 2 matching processes outside this agent session running", err.getvalue())
+            self.assertIn("left 3 matching processes outside this agent session running", err.getvalue())
 
 
 @unittest.skipUnless(sys.platform == "linux" and os.path.exists("/usr/bin/pkill"), "needs Linux and procps")
@@ -292,12 +294,15 @@ class ScopedPkillProcessTests(unittest.TestCase):
     def test_codex_subagent_and_tmux_server_processes(self):
         sub = self.start(CODEX_SESSION_ID="sess1", CODEX_THREAD_ID="sub")
         other = self.start(CODEX_SESSION_ID="sess2", CODEX_THREAD_ID="other")
+        old_pane = self.start(CODEX_SESSION_ID="sess1")  # in a tmux server from before the new tmux.conf
         done = self.pkill("-f", f"^{self.name}", T3OS_AGENT="codex", CODEX_SESSION_ID="sess1", CODEX_THREAD_ID="main")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sub.wait(5), -signal.SIGTERM)
-        self.assertIsNone(other.poll())
-        other.kill()
-        other.wait()
+        self.assertIn("left 2 matching processes", done.stderr)
+        for child in (other, old_pane):
+            self.assertIsNone(child.poll())
+            child.kill()
+            child.wait()
 
         fake = self.spaces.parent / "proc"
         server = self.start(CODEX_SESSION_ID="sess1", CODEX_THREAD_ID="main")
