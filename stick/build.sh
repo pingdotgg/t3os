@@ -118,8 +118,10 @@ fetch_iso() {
     command -v "$tool" >/dev/null || missing+=" $tool"
   done
   [[ -z $missing ]] || fail "install these first:$missing
-  macOS: brew install xorriso        Debian, Ubuntu, WSL: sudo apt install curl xorriso
-  Fedora: sudo dnf install xorriso   Arch: sudo pacman -S libisoburn"
+  macOS: brew install xorriso
+  Debian, Ubuntu, WSL: sudo apt install python3 curl openssh-client xorriso
+  Fedora: sudo dnf install python3 curl openssh-clients xorriso
+  Arch: sudo pacman -S python curl openssh libisoburn"
   mkdir -p "$cache"
   if [[ -s $base ]] && echo "$iso_sha256  $base" | check_sha 256 2>/dev/null; then return; fi
   local url=https://releases.ubuntu.com/26.04
