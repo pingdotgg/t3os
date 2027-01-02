@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import select
 import shutil
 import socket
 import struct
@@ -436,6 +437,127 @@ class SpaceDaemonTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "all 3 spaces"):
             spaces.create("f")
 
+    @unittest.skipUnless(sys.platform == "linux", "the shell hook reads /proc")
+    def test_an_idle_shell_keeps_its_lost_screen_number_across_a_bash_upgrade_until_exec(self):
+        self.only(1)
+        spaces = self.space.Spaces()
+        n = spaces.create("Codex", "session")
+        bash = self.home / "bash"
+        shutil.copy(shutil.which("bash"), bash)
+        hook = self.home / "agent-shell.sh"
+        hook.write_text((ROOT / "usr/local/lib/t3os/agent-shell.sh").read_text()
+                        .replace("/tmp/t3os-spaces", str(self.home)).replace("/tmp/.X11-unix", str(self.home)))
+        with socket.socket(socket.AF_UNIX) as x:
+            x.bind(self.space.x_socket(n))
+            command = 'echo "$DISPLAY"; read -r _; unset DISPLAY; exec cat'
+            shell = subprocess.Popen([bash, "-eu", "-c", command], text=True,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     env={"BASH_ENV": str(hook), "CODEX_THREAD_ID": "session"})
+            self.addCleanup(shell.communicate)
+            self.assertEqual(shell.stdout.readline().strip(), self.space.display(n))
+        # Bash has no child, and its own /proc environment predates the hook.
+        spaces.release(n)
+        # A package upgrade replaces the file while the old Bash keeps running.
+        replacement = self.home / "new-bash"
+        shutil.copy(bash, replacement)
+        replacement.replace(bash)
+        fresh = self.space.Spaces()  # a daemon restart forgets the free queue
+        with self.assertRaisesRegex(RuntimeError, "all 1 spaces"):
+            fresh.create("Claude", "other")
+        # cat keeps the PID and start time, but no longer needs the display.
+        shell.stdin.write("\nready\n")
+        shell.stdin.flush()
+        self.assertEqual(shell.stdout.readline(), "ready\n")
+        self.assertEqual(fresh.create("Claude", "other"), n)
+
+    @unittest.skipUnless(sys.platform == "linux", "the shell hook reads /proc")
+    def test_rejected_attachment_releases_only_its_own_reservation(self):
+        self.only(1)
+        n = self.space.Spaces().create("Codex", "session")
+        hook = self.home / "agent-shell.sh"
+        source = (ROOT / "usr/local/lib/t3os/agent-shell.sh").read_text()
+        source = source.replace("/tmp/t3os-spaces", str(self.home)).replace("/tmp/.X11-unix", str(self.home))
+
+        def start(command):
+            shell = subprocess.Popen(["bash", "-eu", "-c", command], text=True,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     env={"BASH_ENV": str(hook), "CODEX_THREAD_ID": "session"})
+            self.addCleanup(shell.communicate)
+            return shell
+
+        with socket.socket(socket.AF_UNIX) as x:
+            x.bind(self.space.x_socket(n))
+            hook.write_text("""printf() {
+    builtin printf "$@"
+    echo registered >&7
+    read -r _
+}
+exec 7>&1
+""" + source)
+            rejected = start('echo "${DISPLAY:-no-display}"; read -r _')
+            self.assertEqual(rejected.stdout.readline(), "registered\n")
+            hook.write_text(source)
+            attached = start('echo "$DISPLAY"; read -r _')
+            self.assertEqual(attached.stdout.readline().strip(), self.space.display(n))
+            (self.by_key / "session").unlink()
+            rejected.stdin.write("\n")
+            rejected.stdin.flush()
+            self.assertEqual(rejected.stdout.readline(), "no-display\n")
+            self.assertTrue(self.space.shell_uses(n))
+            attached.communicate(timeout=5)
+            self.assertIsNone(rejected.poll())
+            self.assertFalse(self.space.shell_uses(n))
+
+    @unittest.skipUnless(sys.platform == "linux", "the shell hook reads /proc")
+    def test_a_shell_does_not_attach_to_a_replacement_using_the_same_display(self):
+        self.only(1)
+        taken = mock.patch.object(self.space, "taken", self.space.shell_uses)
+        taken.start()
+        self.addCleanup(taken.stop)
+        spaces = self.space.Spaces()
+        n = spaces.create("Codex", "session")
+        record = self.home / f"shells-{self.space.display(n)}"
+        record.touch()  # Stale records can be collected before the new shell appends.
+        hook = self.home / "agent-shell.sh"
+        source = (ROOT / "usr/local/lib/t3os/agent-shell.sh").read_text()
+        source = source.replace("/tmp/t3os-spaces", str(self.home)).replace("/tmp/.X11-unix", str(self.home))
+        source = source.replace(" && -S ", " && -e ")  # Stub the X socket check.
+        hook.write_text("""exec 7>&1
+printf() {
+    echo before >&7
+    read -r _
+    builtin printf "$@"
+    echo after >&7
+    read -r _
+}
+""" + source)
+
+        Path(self.space.x_socket(n)).touch()
+        with subprocess.Popen(["bash", "-eu", "-c", 'echo "${DISPLAY:-no-display}"'],
+                              text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env={"BASH_ENV": str(hook), "CODEX_THREAD_ID": "session"}) as shell:
+            try:
+                self.assertTrue(select.select([shell.stdout], [], [], 5)[0], "hook did not start registration")
+                self.assertEqual(shell.stdout.readline().strip(), "before")
+                spaces.release(n)
+
+                def remove(path):
+                    if Path(path) == record:
+                        shell.stdin.write("\n")
+                        shell.stdin.flush()
+                        self.assertTrue(select.select([shell.stdout], [], [], 5)[0], "registration did not finish")
+                        self.assertEqual(shell.stdout.readline().strip(), "after")
+                    os.unlink(path)
+
+                with mock.patch.object(self.space.os, "remove", side_effect=remove):
+                    self.assertEqual(spaces.create("Codex", "session"), n)
+                out, _ = shell.communicate("\n", timeout=5)
+                self.assertEqual(out.strip(), "no-display")
+                self.assertEqual(shell.returncode, 0)
+            finally:
+                if shell.poll() is None:
+                    shell.kill()
+
     def test_two_screens_never_save_downloads_in_the_same_folder(self):
         spaces, folders = self.space.Spaces(), set()
         for n in (spaces.create("Claude"), spaces.create("Codex")):
@@ -537,10 +659,13 @@ class SpaceDaemonTests(unittest.TestCase):
         self.assertNotIn(new, (login, twin, other))
         space.KEEP_MAX = 1
         end(second, {new, twin, other}, {twin})  # the dead one closed too
+        self.mocks["sweep"].assert_any_call(login, "login", lost=True)  # X died during the wait
         end(third, {new, other}, {other})  # the oldest goes first
+        self.mocks["sweep"].assert_any_call(twin, "login", lost=False)
         end(first, {new}, {new})
         space.KEEP = 0
         end(start("login")[1], set(), set())
+        self.mocks["sweep"].assert_any_call(new, "login", lost=False)
         self.assertEqual(list(self.by_key.iterdir()), [])
 
     def test_a_number_that_something_else_uses_is_not_given_out(self):
@@ -883,6 +1008,29 @@ class SpaceDaemonTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux" and sys.version_info >= (3, 10), "t3os-space runs only on the box")
 class SweepTests(unittest.TestCase):
+    def test_a_job_that_inherited_the_display_survives_a_lost_screen_and_keeps_its_number_busy(self):
+        space = load_space()
+        n, key = 1000 + os.getpid(), "session"  # outside the range of real screens
+        display = space.display(n)
+        job = subprocess.Popen(["cat"], stdin=subprocess.PIPE, env={
+            "CODEX_THREAD_ID": key, "DISPLAY": display, "T3OS_SCREEN": f"{key} {display}"})
+        self.addCleanup(job.communicate)
+        self.assertIn(job.pid, space.on_display(n, key))  # normal cleanup still finds it
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+                space, HOME=tmp, BY_KEY=tmp, x_socket=lambda n: f"{tmp}/X{n}", listens=lambda n: False,
+                subprocess=mock.DEFAULT, signal_if_same=lambda *args: self.fail(f"unexpected signal: {args}")):
+            spaces = space.Spaces()
+            spaces.live[n], spaces.keys[n] = "agent", key
+            Path(tmp, key).write_text(display + "\n")
+            spaces.release(n)
+            self.assertFalse(Path(tmp, key).exists())
+            space.subprocess.run.assert_called_once_with(
+                ["systemctl", "--user", "stop", f"t3os-space-{n}.slice"], capture_output=True)
+            self.assertIn(job.pid, space.on_display(n, "other-session", lost=True))
+            self.assertTrue(space.taken(n))
+            job.communicate()
+            self.assertFalse(space.taken(n))
+
     def test_finds_the_apps_of_a_screen_but_no_agent_with_its_own_screen(self):
         space = load_space()
         n = 1000 + os.getpid()  # no real screen has this number
@@ -939,6 +1087,7 @@ class SweepTests(unittest.TestCase):
                 decoy.stdout.readline()
             found = {roles[pid] for pid in space.on_display(n, key=key)}
             self.assertEqual(found, {"app", "loop"})
+            self.assertEqual({roles[pid] for pid in space.on_display(n, key, lost=True)}, found)
             # Without the session key, only the app with DISPLAY is returned.
             self.assertEqual({roles[pid] for pid in space.on_display(n)}, {"app"})
 

@@ -1,6 +1,7 @@
 """Exercise both agent startup paths with a fake space and an X socket."""
 import json
 import socket
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -81,6 +82,47 @@ class AgentShellTests(unittest.TestCase):
             (base / "t3os-spaces").rename(base / "real")
             (base / "t3os-spaces").symlink_to(base / "real")
             self.assertEqual(display(**codex), "unset")
+
+    @unittest.skipUnless(sys.platform == "linux" and Path("/dev/full").exists(), "Linux registration failures")
+    def test_unwritable_registration_keeps_the_original_screen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            hook = base / "agent-shell.sh"
+            # Only the X socket probe is stubbed. Bash uses real file descriptors.
+            source = (ROOT / HOOK[1:]).read_text().replace("/tmp/", tmp + "/").replace(" && -S ", " && -e ")
+            spaces = base / "t3os-spaces"
+            mapping = spaces / "by-key/session"
+            mapping.parent.mkdir(parents=True)
+            mapping.write_text(":101\n")
+            sock = base / ".X11-unix/X101"
+            sock.parent.mkdir()
+            sock.touch()
+            registration = spaces / "shells-:101"
+
+            def display():
+                return subprocess.check_output(
+                    ["bash", "-eu", "-c", 'echo "${DISPLAY-unset}"'],
+                    text=True, stdin=subprocess.DEVNULL, timeout=5,
+                    env={"BASH_ENV": str(hook), "CODEX_THREAD_ID": "session", "MAPPING": str(mapping)}).strip()
+
+            hook.write_text(source)
+            self.assertEqual(display(), ":101")
+            self.assertEqual(len(registration.read_text().splitlines()), 1)
+            registration.unlink()
+            registration.mkdir()  # Cannot open the reservation for append.
+            self.assertEqual(display(), ":101")
+            registration.rmdir()
+            registration.symlink_to("/dev/full")  # Open succeeds, but append fails.
+            self.assertEqual(display(), ":101")
+
+            # The number is still :101, but the screen changed during the failed write.
+            hook.write_text("""printf() {
+    echo :101 >"$MAPPING.new"
+    mv "$MAPPING.new" "$MAPPING"
+    builtin printf "$@"
+}
+""" + source)
+            self.assertEqual(display(), "unset")
 
     def test_env_u_display_stays_unset_in_child_bash_scripts(self):
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as x1, socket.socket(socket.AF_UNIX) as x2:
