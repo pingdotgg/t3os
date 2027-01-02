@@ -158,6 +158,14 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(run(*args), " ".join(args))
         self.assertEqual(run("x", display=None), "x")
 
+    def test_chrome_does_not_ask_xvnc_for_the_refresh_rate(self):
+        script = (ROOT / "usr/local/bin/google-chrome").read_text() \
+            .replace("exec /usr/bin/google-chrome-stable", "printenv glx_extension_override #")
+        for display, expected in ((":99", "-GLX_OML_sync_control\n"), (":101.0", "-GLX_OML_sync_control\n"), (":0", "")):
+            out = subprocess.run(["sh", "-c", script, "google-chrome", "http://a/"], capture_output=True, text=True,
+                                 env={"PATH": "/usr/bin:/bin", "DISPLAY": display})
+            self.assertEqual(out.stdout, expected, display)
+
     def test_only_provisioning_enables_screen_services(self):
         sbin = ROOT / "usr/local/sbin"
         setup = (sbin / "t3os-desktop-setup").read_text().replace("/etc/", "./etc/") \

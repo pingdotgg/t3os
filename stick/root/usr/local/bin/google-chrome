@@ -19,4 +19,11 @@ case "$screen $*" in
       set -- "--user-data-dir=$space/chrome" --no-first-run --no-default-browser-check --password-store=basic "$@"
     fi ;;
 esac
+
+# Xvnc cannot tell the refresh rate. Chrome asks for it at every frame of an animation or a video,
+# and each time two errors go to the journal, 125 lines a second. So Mesa hides that function on the
+# screens of t3os. A real monitor can answer, and can be faster than the 60 Hz that Chrome uses then.
+case $screen in
+  :99 | :1[0-9][0-9]) export glx_extension_override=-GLX_OML_sync_control ;;
+esac
 exec /usr/bin/google-chrome-stable "$@"
