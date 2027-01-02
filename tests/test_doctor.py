@@ -513,6 +513,21 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(doctor.swap_target(ram * gb, group * gb + 5) // gb, size)
         self.assertEqual(doctor.swap_target(64 * gb, None), 64 * gb)
 
+    def test_a_second_disk_in_the_volume_group_does_not_ask_for_more_swap(self):
+        gb = 2**30
+        root = "/dev/mapper/ubuntu--vg-ubuntu--lv"
+
+        def run(cmd):
+            if cmd[0] == "findmnt":
+                return 0, root + "\n", ""
+            # 229 GB with /, and a spare of 931 GB that has only T3 Code's data.
+            return 0, f"  {(229 if f'lv_dm_path={root}' in cmd else 1160) * gb}\n", ""
+        for swap, status in ((28, doctor.OK), (20, doctor.WARN)):
+            meminfo = f"MemTotal: {16 * 2**20} kB\nSwapTotal: {swap * 2**20} kB\n"
+            with self.subTest(swap=swap), mock.patch.object(doctor, "run", side_effect=run), \
+                    mock.patch.object(doctor, "read", return_value=meminfo):
+                self.assertEqual(doctor.limits_swap(None)[0], status)
+
     def test_connect_reports_the_last_transition(self):
         up = "T3 Connect is reachable from other devices. Tunnel connected\n"
         down = "✕ T3 Connect is NOT reachable from other devices\n  cause: dns_failed\n"

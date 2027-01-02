@@ -1212,10 +1212,10 @@ def parse_dimm_bytes(text: str) -> int:
                for size, unit in re.findall(r"^\s*Size: (\d+) (MB|GB)$", text, re.M))
 
 
-def swap_target(ram: int, volume_group: Optional[int]) -> int:
-    """What storage.sh makes: 32 GB or the RAM, but at most an eighth of the volume group."""
+def swap_target(ram: int, disk: Optional[int]) -> int:
+    """What storage.sh makes: 32 GB or the RAM, but at most an eighth of the disk."""
     want = max(32 * 2**30, ram)
-    return min(want, volume_group // 2**30 // 8 * 2**30) if volume_group else want
+    return min(want, disk // 2**30 // 8 * 2**30) if disk else want
 
 
 @check("limits", "swap", linux_only=True)
@@ -1226,8 +1226,10 @@ def limits_swap(box: Box) -> Result:
         return WARN, "no swap: memory spikes kill jobs at once"
     ram = int(re.search(r"^MemTotal:\s+(\d+)", read("/proc/meminfo"), re.M).group(1)) * 1024
     root = run(["findmnt", "-no", "SOURCE", "/"])[1].strip()
-    size = run(["sudo", "-n", "lvs", "--noheadings", "--nosuffix", "--units", "b", "-o", "vg_size", root])[1].strip()
-    want = swap_target(ram, int(size) if size.isdigit() else None)
+    # Only the disk with /. First boot made the swap before a second SSD joined the volume group.
+    sizes = run(["sudo", "-n", "pvs", "--noheadings", "--nosuffix", "--units", "b", "-o", "pv_size",
+                 "-S", f"lv_dm_path={root}"])[1].split()
+    want = swap_target(ram, min((int(size) for size in sizes if size.isdigit()), default=None))
     # 10% slack for RAM the firmware keeps.
     return (OK if total >= want * 0.9 else WARN), f"{gb(total)} swap, {gb(ram)} RAM"
 
