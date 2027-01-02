@@ -36,9 +36,10 @@ def real(args):
 
 
 def session(env):
-    """(variable, ID) of the agent session, chosen as agent-shell.sh does."""
-    names = {"claude": ["CLAUDE_CODE_SESSION_ID"], "codex": ["CODEX_THREAD_ID"]}.get(
-        env.get("T3OS_AGENT"), ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"])
+    """(variable, ID) of the agent session. Codex subagents share CODEX_SESSION_ID."""
+    codex = ["CODEX_SESSION_ID", "CODEX_THREAD_ID"]
+    names = {"claude": ["CLAUDE_CODE_SESSION_ID"], "codex": codex}.get(
+        env.get("T3OS_AGENT"), ["CLAUDE_CODE_SESSION_ID", *codex])
     return next(((n, env[n]) for n in names if env.get(n)), (None, None))
 
 
@@ -148,6 +149,13 @@ def screen(key):
         return b""
 
 
+def on_screen(pid, places):
+    if not places:
+        return False
+    cgroup = read(pid, "cgroup")
+    return any(place in cgroup for place in places)
+
+
 def started(pid):
     fields = read(pid, "stat").rpartition(b")")[2].split()
     return int(fields[19]) if fields else 0
@@ -169,7 +177,9 @@ def main(args):
     sys.stderr.write(found.stderr.replace("pgrep:", "pkill:").replace("`pgrep ", "`pkill "))
     if found.returncode > 1:
         return found.returncode
-    mark, place = f"\0{name}={key}\0".encode(), screen(key)
+    mark = f"\0{name}={key}\0".encode()
+    screen_keys = [key] + ([os.environ["CODEX_THREAD_ID"]] if name == "CODEX_SESSION_ID" and os.environ.get("CODEX_THREAD_ID") else [])
+    places = {place for k in screen_keys for place in (screen(k),) if place}
     pick = "n" if "n" in mode else "o" if "o" in mode else ""
     count = done = others = 0
     best = None
@@ -197,7 +207,9 @@ def main(args):
             fd = os.pidfd_open(pid)  # first, so that a reused PID never gets the signal
         except OSError:
             continue
-        if mark in b"\0" + read(pid, "environ") + b"\0" or (place and place in read(pid, "cgroup")):
+        # A tmux server keeps the environment and command line of its first caller, but holds everyone's jobs.
+        shared = read(pid, "comm").startswith(b"tmux: server")
+        if not shared and (mark in b"\0" + read(pid, "environ") + b"\0" or on_screen(pid, places)):
             if not pick:
                 stop(pid, fd)
                 continue

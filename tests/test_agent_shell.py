@@ -1,4 +1,8 @@
 """Exercise both agent startup paths with a fake space and an X socket."""
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -10,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1] / "stick/root"
 HOOK = "/usr/local/lib/t3os/agent-shell.sh"
@@ -122,14 +127,61 @@ BIN = "/usr/local/lib/t3os/agent-bin"
 
 
 class ScopedPkillTests(unittest.TestCase):
+    def load_pkill(self):
+        loader = importlib.machinery.SourceFileLoader("t3os_pkill", str(ROOT / BIN[1:] / "pkill"))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("t3os_pkill", loader))
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            loader.exec_module(module)
+        return module
+
     def test_only_agent_shells_find_it(self):
         def path(**env):
             return subprocess.check_output(
                 ["bash", "-eu", "-c", '. "$HOOK"; . "$HOOK"; echo "$PATH"'], text=True,
                 env={"HOOK": str(ROOT / HOOK[1:]), "PATH": "/usr/bin:/bin", **env}).strip()
         self.assertEqual(path(CODEX_THREAD_ID="one"), BIN + ":/usr/bin:/bin")
-        self.assertTrue(path(CODEX_THREAD_ID="one", PATH="/usr/bin:" + BIN).startswith(BIN + ":"))
+        self.assertTrue(path(CODEX_THREAD_ID="one", PATH="/usr/bin:/bin:" + BIN).startswith(BIN + ":"))
         self.assertEqual(path(), "/usr/bin:/bin")
+
+    def test_codex_subagent_and_tmux_server_scoping(self):
+        pkill = self.load_pkill()
+        self.assertEqual(pkill.session({"T3OS_AGENT": "codex", "CODEX_SESSION_ID": "sess1", "CODEX_THREAD_ID": "sub1"}),
+                         ("CODEX_SESSION_ID", "sess1"))
+        self.assertEqual(pkill.session({"T3OS_AGENT": "codex", "CODEX_THREAD_ID": "one"}),
+                         ("CODEX_THREAD_ID", "one"))
+        self.assertEqual(pkill.session({"T3OS_AGENT": "claude", "CLAUDE_CODE_SESSION_ID": "c1", "CODEX_SESSION_ID": "sess1"}),
+                         ("CLAUDE_CODE_SESSION_ID", "c1"))
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, spaces = Path(tmp, "proc"), Path(tmp, "spaces")
+            (spaces / "by-key").mkdir(parents=True)
+            (spaces / "by-key/main").write_text(":107\n")
+            entries = {
+                1001: ("tmux: server\n", "CODEX_SESSION_ID=sess1\0CODEX_THREAD_ID=main\0", ""),
+                1002: ("python3\n", "CODEX_SESSION_ID=sess1\0CODEX_THREAD_ID=sub1\0", ""),
+                1003: ("python3\n", "CODEX_SESSION_ID=sess2\0CODEX_THREAD_ID=other\0", ""),
+                1004: ("chrome\n", "", "0::/t3os.slice/t3os-space-7.slice/x.service\n"),
+            }
+            for pid, (comm, environ, cgroup) in entries.items():
+                p = proc / str(pid)
+                p.mkdir(parents=True)
+                (p / "comm").write_text(comm)
+                (p / "environ").write_text(environ)
+                (p / "cgroup").write_text(cgroup)
+            killed, opened, closed = [], [], []
+            found = subprocess.CompletedProcess([], 0, "\n".join(map(str, entries)) + "\n", "")
+            err = io.StringIO()
+            with mock.patch.multiple(pkill, PROC=str(proc), SPACES=str(spaces)), \
+                    mock.patch.dict(os.environ, {"T3OS_AGENT": "codex", "CODEX_SESSION_ID": "sess1", "CODEX_THREAD_ID": "main"}, clear=True), \
+                    mock.patch.object(pkill.subprocess, "run", return_value=found), \
+                    mock.patch.object(pkill.os, "pidfd_open", side_effect=lambda pid: (opened.append(pid), pid)[1], create=True), \
+                    mock.patch.object(pkill.signal, "pidfd_send_signal", side_effect=lambda fd, sig: killed.append((fd, sig)), create=True), \
+                    mock.patch.object(pkill.os, "close", side_effect=closed.append), \
+                    contextlib.redirect_stderr(err):
+                code = pkill.main(["-f", "job"])
+            self.assertEqual(code, 0)
+            self.assertEqual(killed, [(1002, signal.SIGTERM), (1004, signal.SIGTERM)])
+            self.assertEqual(sorted(opened), sorted(closed))
+            self.assertIn("left 2 matching processes outside this agent session running", err.getvalue())
 
 
 @unittest.skipUnless(sys.platform == "linux" and os.path.exists("/usr/bin/pkill"), "needs Linux and procps")
@@ -236,6 +288,27 @@ class ScopedPkillProcessTests(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn("/usr/bin/pkill -q 1", done.stderr)
         self.assertIsNone(other.poll())
+
+    def test_codex_subagent_and_tmux_server_processes(self):
+        sub = self.start(CODEX_SESSION_ID="sess1", CODEX_THREAD_ID="sub")
+        other = self.start(CODEX_SESSION_ID="sess2", CODEX_THREAD_ID="other")
+        done = self.pkill("-f", f"^{self.name}", T3OS_AGENT="codex", CODEX_SESSION_ID="sess1", CODEX_THREAD_ID="main")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sub.wait(5), -signal.SIGTERM)
+        self.assertIsNone(other.poll())
+        other.kill()
+        other.wait()
+
+        fake = self.spaces.parent / "proc"
+        server = self.start(CODEX_SESSION_ID="sess1", CODEX_THREAD_ID="main")
+        (fake / str(server.pid)).mkdir(parents=True)
+        (fake / str(server.pid) / "comm").write_text("tmux: server\n")
+        (fake / str(server.pid) / "environ").write_text("CODEX_SESSION_ID=sess1\0CODEX_THREAD_ID=main\0")
+        self.wrapper.write_text(self.wrapper.read_text().replace('"/proc"', repr(str(fake))))
+        done = self.pkill("-f", f"^{self.name}", T3OS_AGENT="codex", CODEX_SESSION_ID="sess1", CODEX_THREAD_ID="main")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("left 1 matching process outside this agent session running", done.stderr)
+        self.assertIsNone(server.poll())
 
     def test_other_forms_and_errors_are_those_of_pkill(self):
         me = {"CODEX_THREAD_ID": "one"}
