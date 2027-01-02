@@ -77,6 +77,16 @@ class DesktopMcpTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Shared screen :99 did not answer X11"):
                 server.screen_info()
 
+    def test_no_wait_for_a_forward_when_signed_out(self):
+        server = load_server()
+        with mock.patch.object(subprocess, "check_output") as status, mock.patch.object(server.time, "sleep") as sleep:
+            status.side_effect = [b'{}', b'{"BackendState":"NeedsLogin"}']
+            self.assertEqual(server.tailnet_host(5911), "")
+            self.assertEqual([call.args[0] for call in status.call_args_list],
+                             [["tailscale", "serve", "status", "--json"],
+                              ["tailscale", "status", "--json", "--peers=false"]])
+            sleep.assert_not_called()
+
     def test_screen_info_checks_the_current_forward_for_this_screen(self):
         server = load_server()
         server.SHARED_DISPLAY = None
@@ -101,7 +111,7 @@ class DesktopMcpTests(unittest.TestCase):
                            FileNotFoundError(), PermissionError(), subprocess.CalledProcessError(1, "tailscale"),
                            subprocess.TimeoutExpired("tailscale", 1), b'[1]', b'{"TCP":{"5911":{"HTTPS":true}}}'):
                 with self.subTest(result=result):
-                    status.side_effect = [result] * 11
+                    status.side_effect = [result] * 12
                     clock.monotonic.return_value = 0
                     info = server.screen_info()
                     # Only a screen without any forward can get one now.
@@ -115,7 +125,16 @@ class DesktopMcpTests(unittest.TestCase):
             ready = b'{"TCP":{"5911":{"TCPForward":"localhost:5911"}}}'
             # After a reinstall, the old PC can still have the name "example" on the tailnet.
             node = b'{"BackendState":"Running","Self":{"HostName":"example","DNSName":"example-1.example.ts.net."}}'
-            status.side_effect = [b'{}', ready, node]
+            for state in (b'{"BackendState":"Running"}', b'{"BackendState":"Starting"}', b'bad json',
+                          subprocess.TimeoutExpired("tailscale", 0.1)):
+                clock.monotonic.return_value = 0
+                status.side_effect = [b'{}', state, b'{}', ready, node]
+                self.assertIn("vnc://example-1:5911", server.screen_info())
+                self.assertAlmostEqual(status.call_args.kwargs["timeout"], 0.8)
+            # The PC can go offline between the first check and the forward appearing.
+            status.side_effect = [b'{}', node, ready, node.replace(b"Running", b"Stopped")]
+            self.assertIn("vnc://localhost:5911", server.screen_info())
+            status.side_effect = [ready, node]
             self.assertIn("vnc://example-1:5911", server.screen_info())
             self.assertEqual(status.call_args_list[-2].args[0], ["tailscale", "serve", "status", "--json"])
             self.assertEqual(status.call_args.args[0], ["tailscale", "status", "--json", "--peers=false"])

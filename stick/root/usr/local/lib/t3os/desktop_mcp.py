@@ -291,7 +291,13 @@ def check_screen(d: str, kind: str) -> None:
 
 
 def tailnet_host(port: int) -> str:
+    def node_status(until: float) -> dict:
+        info = subprocess.check_output(["tailscale", "status", "--json", "--peers=false"],
+                                       stderr=subprocess.DEVNULL, timeout=until - time.monotonic())
+        return json.loads(info)
+
     deadline = time.monotonic() + 1  # the daemon can still be busy with a new screen
+    first = True
     while True:
         try:
             status = subprocess.check_output(["tailscale", "serve", "status", "--json"],
@@ -299,17 +305,24 @@ def tailnet_host(port: int) -> str:
             forward = ((json.loads(status) or {}).get("TCP") or {}).get(str(port))
             if forward == {"TCPForward": f"localhost:{port}"}:
                 # Tailscale can give the PC a different name, for example after a reinstall.
-                info = subprocess.check_output(["tailscale", "status", "--json", "--peers=false"],
-                                               stderr=subprocess.DEVNULL, timeout=deadline - time.monotonic())
-                node = json.loads(info)
+                node = node_status(deadline)
                 if node.get("BackendState") != "Running":
                     return ""  # tailscale down keeps the forward and the name
                 return node.get("Self", {}).get("DNSName", "").partition(".")[0]
         except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
             return ""
-        if forward or time.monotonic() + 0.1 > deadline:
+        retry = time.monotonic() + 0.1
+        if forward or retry > deadline:
             return ""
-        time.sleep(0.1)
+        if first:
+            # Use the first wait to check once. A signed-out PC cannot get a forward.
+            first = False
+            try:
+                if node_status(retry).get("BackendState") == "NeedsLogin":
+                    return ""
+            except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+                pass  # Unknown. The forward can still appear.
+        time.sleep(max(0, retry - time.monotonic()))
 
 
 @tool
