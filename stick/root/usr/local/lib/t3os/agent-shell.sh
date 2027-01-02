@@ -10,6 +10,10 @@ case ${T3OS_AGENT:-} in
   *) _t3os_key=${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}} ;;
 esac
 if [[ $_t3os_key =~ ^[a-zA-Z0-9-]{1,64}$ ]]; then
+  # A pkill that stops only the processes of this session.
+  if [[ -n ${PATH:-} && $PATH != /usr/local/lib/t3os/agent-bin:* ]]; then
+    export PATH="/usr/local/lib/t3os/agent-bin:$PATH"
+  fi
   # Older T3 servers can still pass the shared viewer's DISPLAY to agents.
   # Keep explicit displays such as SSH forwarding and xvfb-run.
   if [[ -n ${T3OS_DISPLAY:-} ]]; then

@@ -97,7 +97,7 @@ class FileTests(unittest.TestCase):
 
     def test_programs_are_executable_in_git(self):
         """late.sh sets the modes at the install, but an update takes them from Git (UPDATING.md)."""
-        for folder in ("usr/local/bin", "usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
+        for folder in ("usr/local/bin", "usr/local/sbin", "usr/local/lib/t3os/agent-bin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
             for path in (ROOT / folder).iterdir():
                 self.assertTrue(path.stat().st_mode & 0o100, path)
 
@@ -123,7 +123,7 @@ class FileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             person = {"PATH": os.environ["PATH"], "HOME": tmp, "TMUX_TMPDIR": tmp, "SHELL": "/bin/sh"}
             agent = dict.fromkeys(("T3OS_AGENT", "T3OS_SCREEN", "T3OS_DISPLAY",
-                                   "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"), "/dev/null")
+                                   "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID"), "/dev/null")
             agent["BASH_ENV"] = "/usr/local/lib/t3os/agent-shell.sh"
             tmux = ["tmux", "-f", str(ROOT / "etc/tmux.conf")]
             # The last one has a server of its own, and a BASH_ENV that is not from t3os.
