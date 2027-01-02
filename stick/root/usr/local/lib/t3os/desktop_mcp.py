@@ -409,6 +409,15 @@ def drag(x1: int, y1: int, x2: int, y2: int) -> str:
                  *end, "mouseup", "1", wait_for="1")
 
 
+def caps_lock_off() -> None:
+    """A TigerVNC viewer turns on Caps Lock of the screen when the person has it on, and it
+    stays on after the viewer closes. Then xdotool types each letter in the other case."""
+    # Not xdotool's --clearmodifiers: it also presses again a key that the person holds in a
+    # viewer, and that key then stays down.
+    if re.search(r"Caps Lock: +on\b", run("xset", "q").decode()):
+        run(sys.executable, "-IS", os.path.join(os.path.dirname(__file__), "caps_lock_off.py"))
+
+
 def type_keys(text: str) -> None:
     # In parts, because xdotool types all that it got, also after the person stopped the agent.
     # Each Return key is a part of its own, so a stop in the middle of a line does not run it.
@@ -468,6 +477,7 @@ def type_text(text: str) -> str:
         # and the rest must not go there. So this has the connection of the first part.
         calling.typing = None
         try:
+            caps_lock_off()
             # Only a private screen has one owner of its spare keys.
             if text.isascii() or SHARED_DISPLAY:
                 type_keys(text)
@@ -500,6 +510,7 @@ def key(keys: str) -> str:
     For keys in order, use "ctrl+a BackSpace"."""
     with input_lock:
         check_stop("No key was pressed.")
+        caps_lock_off()
         run("xdotool", "key", "--", *without_alt(keys).split())
     return told()
 

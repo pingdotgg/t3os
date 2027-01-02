@@ -150,7 +150,8 @@ class DesktopMcpTests(unittest.TestCase):
         calls = []
 
         def run(*args: str, timeout: float = 30) -> bytes:
-            calls.append(args)
+            if args[0] != "xset":
+                calls.append(args)
             return b"keycode   8 =\nkeycode  38 = a A a A\nkeycode  97 =\n" if args[1] == "-pke" else b""
 
         with mock.patch.object(server, "run", run), mock.patch.object(server, "KEYS_WAIT", 0):
@@ -183,6 +184,7 @@ class DesktopMcpTests(unittest.TestCase):
         with mock.patch.object(server, "run", return_value=keys) as run, mock.patch.object(server, "KEYS_WAIT", 0):
             self.assertEqual(server.type_text("再"), "ok")
         self.assertEqual(run.call_args_list, [
+            mock.call("xset", "q"),
             mock.call("xmodmap", "-pke"),
             mock.call("xmodmap", "-e", "keycode 8 = U518D NoSymbol NoSymbol NoSymbol 0x10005433"),
             mock.call("xdotool", "type", "--delay", mock.ANY, "--", "再", timeout=mock.ANY),
@@ -193,6 +195,8 @@ class DesktopMcpTests(unittest.TestCase):
         server.SHARED_DISPLAY = ":101"
 
         def run(*args, timeout=30):
+            if args[0] == "xset":
+                return b""
             action = "release" if args[0] == sys.executable else args[1]
             if action == pause:
                 started.set()
@@ -227,6 +231,8 @@ class DesktopMcpTests(unittest.TestCase):
                 server.SHARED_DISPLAY = ":99"
 
                 def run(*args, timeout=30):
+                    if args[0] == "xset":
+                        return b""
                     typed.append(args[-1])
                     begun.set()
                     self.assertTrue(read.wait(10))
@@ -252,6 +258,8 @@ class DesktopMcpTests(unittest.TestCase):
         server.SHARED_DISPLAY, server.calling.id = ":99", 7
 
         def run(*args, timeout=30):
+            if args[0] == "xset":
+                return b""
             typed.append(args[-1])
             server.cancelled.add(7)
             return b""
@@ -322,10 +330,47 @@ class DesktopMcpTests(unittest.TestCase):
                     getattr(server, tool)(*args)
                     run.assert_called()
 
+    def test_caps_lock_from_a_viewer_is_turned_off_before_text_and_keys(self):
+        # What xset q prints on an Xvnc screen.
+        caps_on = b"  XKB indicators:\n    00: Caps Lock:   on     01: Num Lock:    off    02: Scroll Lock: off\n"
+        num_on = b"  XKB indicators:\n    00: Caps Lock:   off    01: Num Lock:    on     02: Scroll Lock: off\n"
+        server = load_server()
+        server.SHARED_DISPLAY = ":101"
+        typed = ("xdotool", "type", "--delay", "12", "--", "Pass-Word42")
+        unlock = (sys.executable, "-IS", str(SERVER.with_name("caps_lock_off.py")))
+        self.assertTrue(Path(unlock[2]).is_file())
+        for state, tool, args, sent in [
+            (caps_on, server.type_text, "Pass-Word42", [unlock, typed]),
+            (caps_on, server.key, "a Return", [unlock, ("xdotool", "key", "--", "a", "Return")]),
+            (num_on, server.type_text, "Pass-Word42", [typed]),
+            (num_on, server.key, "Caps_Lock a", [("xdotool", "key", "--", "Caps_Lock", "a")]),
+        ]:
+            with self.subTest(tool=tool.__name__, args=args, caps=state is caps_on):
+                calls = []
+
+                def run(*command, timeout=30):
+                    calls.append(command)
+                    return state if command == ("xset", "q") else b""
+
+                with mock.patch.object(server, "run", run):
+                    self.assertEqual(tool(args), "ok")
+                self.assertEqual(calls, [("xset", "q"), *sent])
+        # On a private screen, Caps Lock goes off before the keyboard map is read for the spare keys.
+        server.SHARED_DISPLAY, calls = None, []
+
+        def run(*command, timeout=30):
+            calls.append(command)
+            return {("xset", "q"): caps_on, ("xmodmap", "-pke"): b"keycode   8 =\n"}.get(command, b"")
+
+        with mock.patch.object(server, "run", run), mock.patch.object(server, "KEYS_WAIT", 0):
+            self.assertEqual(server.type_text("caf\u00e9"), "ok")
+        self.assertEqual(calls[:3], [("xset", "q"), unlock, ("xmodmap", "-pke")])
+        self.assertEqual(calls[-2][-1], "caf\u00e9")
+
     def test_a_line_break_types_a_return_key(self):
         server = load_server()
         typed = []
-        with mock.patch.object(server, "type_keys", typed.append):
+        with mock.patch.object(server, "type_keys", typed.append), mock.patch.object(server, "caps_lock_off"):
             server.SHARED_DISPLAY = ":99"
             server.type_text("one\ntwo\r\n\nfour")
         self.assertEqual(typed, ["one\rtwo\r\rfour"])  # GTK ignores the Linefeed that xdotool makes of \n
@@ -550,7 +595,7 @@ class DesktopMcpTests(unittest.TestCase):
             self.assertEqual(calls.pop(), ("xdotool", "key", "--", "67", "alt+70", "ctrl+shift+76", "86", "F13", "a"))
             calls.clear()
             server.key("ctrl+l XF86Reload Return")
-            self.assertEqual(calls, [("xdotool", "key", "--", "ctrl+l", "XF86Reload", "Return")])
+            self.assertEqual(calls, [("xset", "q"), ("xdotool", "key", "--", "ctrl+l", "XF86Reload", "Return")])
 
     def test_a_folder_in_tmp_from_another_account_is_refused(self):
         spec = importlib.util.spec_from_file_location("desktop_mcp", SERVER)
