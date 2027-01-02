@@ -158,6 +158,19 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(run(*args), " ".join(args))
         self.assertEqual(run("x", display=None), "x")
 
+    def test_chrome_matches_the_ubuntu_package_architecture(self):
+        setup = (ROOT / "usr/local/sbin/t3os-desktop-setup").read_text()
+        chrome = setup[setup.index("if ! command -v google-chrome-stable"):]
+        mocks = """
+dpkg() { [ "$1" = --print-architecture ] && echo "$DEB_ARCH"; }
+curl() { for url; do :; done; echo "$url"; return 22; }
+"""
+        for arch in ("amd64", "arm64"):
+            result = subprocess.run(["/bin/bash", "-ec", mocks + chrome], text=True, capture_output=True,
+                                    env={"PATH": "/nonexistent", "DEB_ARCH": arch})
+            self.assertEqual(result.returncode, 22, result.stderr)
+            self.assertEqual(result.stdout.strip(), f"https://dl.google.com/linux/direct/google-chrome-stable_current_{arch}.deb")
+
     def test_only_provisioning_enables_screen_services(self):
         sbin = ROOT / "usr/local/sbin"
         setup = (sbin / "t3os-desktop-setup").read_text().replace("/etc/", "./etc/") \

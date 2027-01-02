@@ -76,7 +76,8 @@ fi
 # Last, so a network that blocks Google still gets everything else.
 # /usr/local/bin/google-chrome is ours and is there before Chrome, so look for Chrome itself.
 if ! command -v google-chrome-stable >/dev/null; then
-  curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+  arch=$(dpkg --print-architecture)
+  curl -fsSL -o /tmp/chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_${arch}.deb"
   "${apt[@]}" install /tmp/chrome.deb
   rm -f /tmp/chrome.deb
 fi

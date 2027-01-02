@@ -2,8 +2,7 @@
 # The dev tools that Ubuntu lacks or ships too old. First boot runs this from
 # the ISO, after the apt packages. It installs what is missing into ~/.local/bin,
 # from static release binaries and each project's own installer. No sudo.
-# x86_64 only. Safe to run again. Claude Code and Codex have their own steps in
-# first boot.
+# Safe to run again. Claude Code and Codex have their own steps in first boot.
 # No -e: one blocked website must not stop the other tools. The check at the end
 # lists what is missing.
 set -uo pipefail
@@ -16,10 +15,14 @@ log() { printf '\n==> %s\n' "$*"; }
 warn() { printf 'WARN: %s\n' "$*" >&2; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
-  printf 'This installer is for x86_64 Linux only.\n' >&2
-  exit 1
-fi
+# Release filenames use different names for the same CPU. Of the musl
+# builds below, only delta has no aarch64 build, so take its GNU build there.
+cpu=$(uname -m)
+case "$(uname -s) $cpu" in
+  "Linux x86_64")  arch=amd64 lazygit_arch=x86_64 delta_libc=musl yt_dlp=yt-dlp_linux ffmpeg_platform=linux64 ;;
+  "Linux aarch64") arch=arm64 lazygit_arch=arm64 delta_libc=gnu yt_dlp=yt-dlp_linux_aarch64 ffmpeg_platform=linuxarm64 ;;
+  *) echo "This installer needs Linux on x86_64 or aarch64." >&2; exit 1 ;;
+esac
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -60,46 +63,43 @@ run_installer() {
 
 if ! have jq; then
   log "Installing jq (needed to resolve GitHub releases)"
-  install_file jq "https://github.com/jqlang/jq/releases/latest/download/jq-linux-amd64"
+  install_file jq "https://github.com/jqlang/jq/releases/latest/download/jq-linux-${arch}"
 fi
 
 if ! have delta; then
   log "Installing git-delta"
   v="$(latest_tag dandavison/delta)" &&
-    install_tarball delta \
-      "https://github.com/dandavison/delta/releases/download/${v}/delta-${v}-x86_64-unknown-linux-musl.tar.gz" \
-      "delta-${v}-x86_64-unknown-linux-musl/delta"
+    pkg="delta-${v}-${cpu}-unknown-linux-${delta_libc}" &&
+    install_tarball delta "https://github.com/dandavison/delta/releases/download/${v}/${pkg}.tar.gz" "${pkg}/delta"
 fi
 
 if ! have lazygit; then
   log "Installing lazygit"
   v="$(latest_tag jesseduffield/lazygit)" &&
     install_tarball lazygit \
-      "https://github.com/jesseduffield/lazygit/releases/download/${v}/lazygit_${v#v}_Linux_x86_64.tar.gz" \
+      "https://github.com/jesseduffield/lazygit/releases/download/${v}/lazygit_${v#v}_Linux_${lazygit_arch}.tar.gz" \
       "lazygit"
 fi
 
 if ! have fd; then
   log "Installing fd"
   v="$(latest_tag sharkdp/fd)" &&
-    install_tarball fd \
-      "https://github.com/sharkdp/fd/releases/download/${v}/fd-${v}-x86_64-unknown-linux-musl.tar.gz" \
-      "fd-${v}-x86_64-unknown-linux-musl/fd"
+    pkg="fd-${v}-${cpu}-unknown-linux-musl" &&
+    install_tarball fd "https://github.com/sharkdp/fd/releases/download/${v}/${pkg}.tar.gz" "${pkg}/fd"
 fi
 
 if ! have rg; then
   log "Installing ripgrep"
   v="$(latest_tag BurntSushi/ripgrep)" &&
-    install_tarball rg \
-      "https://github.com/BurntSushi/ripgrep/releases/download/${v}/ripgrep-${v}-x86_64-unknown-linux-musl.tar.gz" \
-      "ripgrep-${v}-x86_64-unknown-linux-musl/rg"
+    pkg="ripgrep-${v}-${cpu}-unknown-linux-musl" &&
+    install_tarball rg "https://github.com/BurntSushi/ripgrep/releases/download/${v}/${pkg}.tar.gz" "${pkg}/rg"
 fi
 
 if ! have just; then
   log "Installing just"
   v="$(latest_tag casey/just)" &&
     install_tarball just \
-      "https://github.com/casey/just/releases/download/${v}/just-${v}-x86_64-unknown-linux-musl.tar.gz" \
+      "https://github.com/casey/just/releases/download/${v}/just-${v}-${cpu}-unknown-linux-musl.tar.gz" \
       "just"
 fi
 
@@ -107,13 +107,13 @@ fi
 if ! have tokei; then
   log "Installing tokei"
   install_tarball tokei \
-    "https://github.com/XAMPPRocky/tokei/releases/download/v12.1.2/tokei-x86_64-unknown-linux-gnu.tar.gz" \
+    "https://github.com/XAMPPRocky/tokei/releases/download/v12.1.2/tokei-${cpu}-unknown-linux-gnu.tar.gz" \
     "tokei"
 fi
 
 if ! have yt-dlp; then
   log "Installing yt-dlp"
-  install_file yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux"
+  install_file yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${yt_dlp}"
 fi
 
 if ! have cloc; then
@@ -126,25 +126,25 @@ if ! have ffmpeg; then
   log "Installing ffmpeg (BtbN static build)"
   dir="$TMP/ffmpeg"
   mkdir -p "$dir"
+  pkg="ffmpeg-master-latest-${ffmpeg_platform}-gpl"
   curl -fsSL -o "$dir/pkg.tar.xz" \
-    "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-linux64-gpl.tar.xz" &&
+    "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/${pkg}.tar.xz" &&
     tar -xJf "$dir/pkg.tar.xz" -C "$dir" &&
-    install -m 0755 "$dir"/ffmpeg-master-latest-linux64-gpl/bin/{ffmpeg,ffprobe} "$BIN/"
+    install -m 0755 "$dir/$pkg"/bin/{ffmpeg,ffprobe} "$BIN/"
 fi
 
 if ! have hyperfine; then
   log "Installing hyperfine"
   v="$(latest_tag sharkdp/hyperfine)" &&
-    install_tarball hyperfine \
-      "https://github.com/sharkdp/hyperfine/releases/download/${v}/hyperfine-${v}-x86_64-unknown-linux-musl.tar.gz" \
-      "hyperfine-${v}-x86_64-unknown-linux-musl/hyperfine"
+    pkg="hyperfine-${v}-${cpu}-unknown-linux-musl" &&
+    install_tarball hyperfine "https://github.com/sharkdp/hyperfine/releases/download/${v}/${pkg}.tar.gz" "${pkg}/hyperfine"
 fi
 
 # Go lives in ~/.local/go, with go and gofmt linked into ~/.local/bin.
 if ! have go; then
   log "Installing Go"
   v="$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -1)"
-  curl -fsSL "https://go.dev/dl/${v}.linux-amd64.tar.gz" | tar -xz -C "$TMP" &&
+  curl -fsSL "https://go.dev/dl/${v}.linux-${arch}.tar.gz" | tar -xz -C "$TMP" &&
     rm -rf "$HOME/.local/go" && mv "$TMP/go" "$HOME/.local/go" &&
     ln -sf "$HOME/.local/go/bin/go" "$HOME/.local/go/bin/gofmt" "$BIN/"
 fi

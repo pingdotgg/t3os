@@ -19,6 +19,10 @@ This page is the reference for people who want to know or change how it works.
    packages, agents, dev tools and the agent screens. It restarts the PC once.
 6. `desktop.sh` and `github.sh` finish the setup over SSH.
 
+The ISO and its package layer still require an Intel or AMD PC. On Ubuntu that
+already runs on ARM64, `install-linux-user.sh` and `t3os-desktop-setup` can also
+download native dev tools and Chrome.
+
 ## Before you build
 
 - Use a spare PC. Back up its data and disconnect other drives. The installer
