@@ -192,7 +192,7 @@ starts the same silent day.
 `T3CODE_HOME`, its data is in that folder and not in `~/.t3`. `t3os doctor` checks the
 correct one while the service runs. If the service is stopped, run `df -h` on that folder.
 On `/`, look at `/tmp`, `/var/log` and `/var/lib/docker`. On `/home`,
-`ssh t3os 'sudo du -sh /home/.tmp ~/Code ~/.cache/* ~/.t3/worktrees/* | sort -h | tail'`
+`ssh t3os 'du -sh /home/.tmp ~/Code ~/.cache/* ~/.t3/worktrees/* | sort -h | tail'`
 shows the largest folders. Of these, only old folders in `/home/.tmp` are deleted for
 you. For T3 Code, look at `~/.t3/userdata` and `~/.t3/runtime`.
 
