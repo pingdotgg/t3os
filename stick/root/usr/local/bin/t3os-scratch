@@ -1,0 +1,339 @@
+#!/usr/bin/python3
+"""Temporary files on the large /home volume, and their cleanup.
+
+/tmp is on the small root volume. When /home is a separate and larger volume,
+/home/.tmp holds one folder for each agent session. A SessionStart hook makes it,
+and agent-shell.sh sets TMPDIR to it. Other sessions use /home/.tmp/shared.
+
+  t3os-scratch [DAYS] [NAME]   print the folder of this session, or of NAME, and
+                               make it if needed. DAYS: how long it stays unused
+  t3os-scratch start           the SessionStart hook. Prints nothing
+  t3os-scratch clean           remove old folders. t3os-scratch.timer runs it
+
+A folder goes away as a whole when nothing in it changed for DAYS days (7 by
+default) and no process uses it. The file .keep-30d in a folder sets 30 days.
+Not systemd-tmpfiles: it removes single old files from a folder in use, and it
+does not look at processes.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import pwd
+import re
+import secrets
+import shutil
+import stat
+import sys
+import time
+
+ROOT = "/home/.tmp"
+SHARED = "shared"
+TMP = "/tmp"
+PROC = "/proc"
+SETTINGS = "/etc/t3os/settings"
+DAYS, MAX_DAYS = 7, 90
+PYTEST_DAYS = 3  # pytest itself removes the folder of a dead run after 3 days
+GONE = ".t3os-gone-"
+ST_NOEXEC = getattr(os, "ST_NOEXEC", 8)
+KEY = re.compile(r"[a-zA-Z0-9-]{1,64}")
+NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}")
+KEEP = re.compile(r"\.keep-([0-9]{1,3})d")
+IDS = (b"CLAUDE_CODE_SESSION_ID", b"CODEX_SESSION_ID", b"CODEX_THREAD_ID")
+
+
+def short(key: str) -> str:
+    """The end of the ID: Codex starts its IDs with the time. agent-shell.sh does the same."""
+    return key[-8:]
+
+
+def session_key() -> str:
+    env = os.environ
+    claude, codex = env.get("CLAUDE_CODE_SESSION_ID", ""), env.get("CODEX_SESSION_ID") or env.get("CODEX_THREAD_ID", "")
+    agent = env.get("T3OS_AGENT")
+    return claude if agent == "claude" else codex if agent == "codex" else claude or codex
+
+
+def own_dir(path: str) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid()
+
+
+@contextlib.contextmanager
+def locked():
+    fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def folder(name: str, days: int = 0) -> str:
+    path = f"{ROOT}/{name}"
+    with locked():
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(path, 0o700)
+        if not own_dir(path):
+            raise OSError(f"{path} is not a folder")
+        os.utime(path)  # in use again
+        if days:
+            for old in filter(KEEP.fullmatch, os.listdir(path)):
+                os.unlink(f"{path}/{old}")
+            os.close(os.open(f"{path}/.keep-{days}d", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+    return path
+
+
+def start() -> None:
+    """Claude Code and Codex send the ID of the session as JSON. Subagents of Codex share it."""
+    with contextlib.suppress(Exception):  # a session must start, whatever is wrong here
+        if own_dir(ROOT):
+            key = json.load(sys.stdin).get("session_id", "")
+            if KEY.fullmatch(key) and short(key) != SHARED:
+                folder(short(key))
+
+
+def read(path: str) -> bytes:
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:  # gone, or not readable
+        return b""
+
+
+def mount_table(who: str) -> list:
+    """(device, root, mountpoint) rows from /proc/<who>/mountinfo, as unescaped bytes."""
+    def unescape(raw: bytes) -> bytes:
+        return re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]), raw)
+    rows = [line.split(b" ") for line in read(f"{PROC}/{who}/mountinfo").split(b"\n") if line]
+    return [(row[2], unescape(row[3]).rstrip(b"/"), unescape(row[4]).rstrip(b"/")) for row in rows if len(row) >= 5]
+
+
+def mounted_from(table: list, ours: list) -> list:
+    """Host paths of folders mounted in a namespace, such as a container's bind mounts."""
+    return [place + root[len(top):] for device, root, _ in table for dev, top, place in ours
+            if dev == device and (root + b"/").startswith(top + b"/")]
+
+
+def in_use(bases: list) -> set:
+    """Paths of the entries in `bases` that a process uses, or names in its environment or arguments."""
+    busy = set()
+    marks = [(base, os.fsencode(base) + b"/") for base in bases]
+
+    def look(text: bytes) -> None:
+        for base, mark in marks:
+            at = text.find(mark)
+            while at >= 0:
+                at += len(mark)
+                tail = re.match(rb"[^/\0\n]*", text[at:at + 255])[0]
+                # In arguments, a name can end at a space, a quote or a colon.
+                ends = {len(tail)} | {m.start() for m in re.finditer(rb"[^\w.-]", tail)}
+                busy.update(f"{base}/{os.fsdecode(tail[:end])}" for end in ends if end)
+                at = text.find(mark, at)
+
+    look(read(f"{PROC}/net/unix"))
+    ours = mount_table("self")
+    for path in mounted_from(ours, ours):
+        look(path)
+    seen = set()
+    with contextlib.suppress(OSError):
+        seen.add(os.readlink(f"{PROC}/self/ns/mnt"))
+    for pid in filter(str.isdigit, os.listdir(PROC)):
+        if pid == str(os.getpid()):
+            continue
+        p = f"{PROC}/{pid}"
+        env = read(f"{p}/environ")
+        for text in (env, read(f"{p}/cmdline"), read(f"{p}/maps")):
+            look(text)
+        with contextlib.suppress(OSError):
+            space = os.readlink(f"{p}/ns/mnt")
+            if space not in seen:
+                seen.add(space)
+                for path in mounted_from(mount_table(pid), ours):
+                    look(path)
+        links = [f"{p}/cwd", f"{p}/root", f"{p}/exe"]
+        with contextlib.suppress(OSError):
+            links += [f"{p}/fd/{fd}" for fd in os.listdir(f"{p}/fd")]
+        for link in links:
+            with contextlib.suppress(OSError):
+                look(os.fsencode(os.readlink(link)))
+        for var in env.split(b"\0"):
+            name, _, value = var.partition(b"=")
+            # The shell that set TMPDIR itself does not show it in its environment.
+            if name in IDS and KEY.fullmatch(value.decode(errors="replace")):
+                busy.add(f"{ROOT}/{short(value.decode())}")
+    return busy
+
+
+def mounts() -> list:
+    return [os.fsdecode(place or b"/") for _, _, place in mount_table("self")]
+
+
+def walk(path: str, device: int):
+    """(path, lstat) of everything in a folder, parents first. Never follows a link."""
+    st = os.lstat(path)
+    if st.st_dev != device:
+        raise OSError(f"{path} is on another volume")
+    if stat.S_ISDIR(st.st_mode) and st.st_uid != os.geteuid():
+        raise OSError(f"{path} belongs to another account")
+    yield path, st
+    if stat.S_ISDIR(st.st_mode):
+        for name in os.listdir(path):
+            yield from walk(f"{path}/{name}", device)
+
+
+def expired(path: str, days: int, now: float) -> bool:
+    limit = now - days * 86400
+    device = os.lstat(os.path.dirname(path)).st_dev
+    # ctime too: tar and cp -a keep old mtimes. /home has noatime, so atime says nothing.
+    return all(max(st.st_mtime, st.st_ctime) < limit for _, st in walk(path, device))
+
+
+def remove(path: str) -> None:
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode):
+        os.unlink(path)
+        return
+    for inner, st in walk(path, st.st_dev):
+        if stat.S_ISDIR(st.st_mode) and st.st_mode & 0o700 != 0o700:  # such as Go's module cache
+            fd = os.open(inner, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            os.fchmod(fd, 0o700)
+            os.close(fd)
+    shutil.rmtree(path)
+
+
+def life(path: str) -> int:
+    if not stat.S_ISDIR(os.lstat(path).st_mode):
+        return DAYS
+    chosen = [int(m[1]) for m in map(KEEP.fullmatch, os.listdir(path)) if m]
+    return min(max(max(chosen), 1), MAX_DAYS) if chosen else DAYS
+
+
+def pytest_runs(path: str) -> bool:
+    """True while the pytest that made this folder runs. It leaves its PID in .lock."""
+    with contextlib.suppress(OSError, ValueError):
+        fd = os.open(f"{path}/.lock", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            pid = int(f.read(20))
+        return pid > 0 and os.path.exists(f"{PROC}/{pid}")
+    return False
+
+
+@contextlib.contextmanager
+def guarded(path: str):
+    try:
+        yield
+    except (OSError, RecursionError) as error:
+        print(f"kept {path}: {error}", file=sys.stderr)
+
+
+def old_entries(base: str, now: float, pytest: bool = False) -> list:
+    """(path, lstat) of each entry in `base` that nobody changed for too long."""
+    found = []
+    if not own_dir(base):
+        return found
+    mounted = mounts()
+    for name in sorted(os.listdir(base)):
+        path = f"{base}/{name}"
+        with guarded(path):
+            if path == f"{ROOT}/{SHARED}" or pytest and not (re.fullmatch(r"pytest-\d+", name) and own_dir(path)):
+                continue
+            if any(m == path or m.startswith(path + "/") for m in mounted):
+                raise OSError("a volume is mounted in it")
+            st = os.lstat(path)
+            if pytest:
+                old = not pytest_runs(path) and expired(path, PYTEST_DAYS, now)
+            elif name.startswith(GONE):  # a cleanup that was cut off; check ownership before retrying
+                old = all(True for _ in walk(path, os.lstat(base).st_dev))
+            else:
+                old = expired(path, life(path), now)
+            if old:
+                found.append((path, st))
+    return found
+
+
+def clean(found: list, busy: set) -> None:
+    for path, before in found:
+        if path in busy:
+            continue
+        with guarded(path):
+            if path.startswith(ROOT + "/") and not os.path.basename(path).startswith(GONE):
+                # Move it aside under the lock, so that a session that starts now gets a new one.
+                gone = f"{os.path.dirname(path)}/{GONE}{secrets.token_hex(4)}"
+                with locked():
+                    now = os.lstat(path)
+                    if (now.st_ino, now.st_ctime_ns) != (before.st_ino, before.st_ctime_ns):
+                        continue
+                    os.rename(path, gone)
+                remove(gone)
+            else:
+                remove(path)
+            print(f"removed {path}")
+
+
+def larger_home() -> bool:
+    home = os.path.dirname(ROOT)
+    return (os.stat(home).st_dev != os.stat("/").st_dev and
+            shutil.disk_usage(home).total > shutil.disk_usage("/").total and
+            not os.statvfs(home).f_flag & ST_NOEXEC)
+
+
+def setup(user) -> None:
+    """As root, because only root can write to /home."""
+    if not os.path.lexists(ROOT) and larger_home():
+        os.mkdir(ROOT, 0o700)
+    if own_dir(ROOT) and not os.listdir(ROOT):  # new, or cut off before the chown
+        os.chown(ROOT, user.pw_uid, user.pw_gid)
+
+
+def clean_all() -> None:
+    user = pwd.getpwuid(os.geteuid())
+    if user.pw_uid == 0:
+        match = re.search(rb"^T3OS_USER=(\S+)$", read(SETTINGS), re.M)
+        user = pwd.getpwnam(match[1].decode()) if match else user
+        if user.pw_uid == 0:
+            sys.exit(f"no user in T3OS_USER of {SETTINGS}")
+        setup(user)
+    tests = f"{TMP}/pytest-of-{user.pw_name}"
+    bases = [ROOT, f"{ROOT}/{SHARED}", tests]
+    busy = in_use(bases)  # as root, this also sees what sudo started
+    if os.geteuid() == 0:  # from here on, only what the user could remove
+        os.setgroups([])
+        os.setgid(user.pw_gid)
+        os.setuid(user.pw_uid)
+    os.chdir("/")
+    now, found = time.time(), []
+    if own_dir(ROOT):
+        with contextlib.suppress(OSError):  # there already, or the disk is full
+            os.mkdir(f"{ROOT}/{SHARED}", 0o700)
+        found = old_entries(ROOT, now) + old_entries(f"{ROOT}/{SHARED}", now)
+    found += old_entries(tests, now, pytest=True)
+    if found:
+        clean(found, busy | in_use(bases))
+
+
+def main(args: list) -> None:
+    if args == ["start"]:
+        return start()
+    if args == ["clean"]:
+        return clean_all()
+    days = int(args.pop(0)) if args and re.fullmatch(r"[0-9]{1,3}", args[0]) else None
+    key = session_key()
+    name = args.pop(0) if args else short(key) if KEY.fullmatch(key) else ""
+    if args or days is not None and not 1 <= days <= MAX_DAYS or not NAME.fullmatch(name) or name == SHARED:
+        sys.exit(f"usage: t3os-scratch [DAYS] [NAME]   DAYS is 1 to {MAX_DAYS}. Outside an agent session, give a NAME")
+    if not own_dir(ROOT):
+        sys.exit(f"no {ROOT} for this user. t3os makes it only when /home is a separate volume, larger than /")
+    try:
+        print(folder(name, days or 0))
+    except OSError as error:
+        sys.exit(f"t3os-scratch: {error}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

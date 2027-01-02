@@ -184,8 +184,27 @@ the same spaces at the start of each line. Then run
           password: "your password"
 ```
 
-**The disk gets full.** Agents keep large files in `~/.cache`, and nothing deletes
-them. `ssh t3os 'du -sh ~/.cache/* | sort -h | tail'` shows the largest folders.
+**The disk gets full.** The system (`/`, with `/tmp`), your files (`/home`) and T3
+Code's data (`~/.t3/userdata`) can each fill up alone. At 80%, an agent tells you. After
+it records that, new sessions say nothing about it for a day. A notice about an update
+starts the same silent day.
+`ssh t3os 'df -h / ~ ~/.t3/userdata'` shows all three. If the T3 Code service sets
+`T3CODE_HOME`, its data is in that folder and not in `~/.t3`. `t3os doctor` checks the
+correct one while the service runs. If the service is stopped, run `df -h` on that folder.
+On `/`, look at `/tmp`, `/var/log` and `/var/lib/docker`. On `/home`,
+`ssh t3os 'du -sh /home/.tmp ~/Code ~/.cache/* ~/.t3/worktrees/* | sort -h | tail'`
+shows the largest folders. Of these, only old folders in `/home/.tmp` are deleted for
+you. For T3 Code, look at `~/.t3/userdata` and `~/.t3/runtime`.
+
+When `/home` is a separate volume and larger than `/`, the commands of Claude Code and
+Codex put temporary files in `/home/.tmp`, one folder for each session. A folder goes
+away after 7 days without changes, if no program uses it. `t3os-scratch 30` prints a
+folder that stays for 30 days (1 to 90), and `t3os-scratch 30 my-build` makes a named
+one. Outside an agent session, always give a name. Put files that you want to keep
+longer in the folder that it prints. Old pytest folders in `/tmp` go away after 3 days. For `/tmp` in one command, use
+`env -u TMPDIR <command>`. To turn it all off, close your agent sessions first, because
+their programs still use the folder. Then run
+`sudo systemctl disable --now t3os-scratch.timer && sudo mv /home/.tmp /home/.tmp-off`.
 
 **The memory gets full.** T3 Code limits its agents, but the kernel can still stop T3
 Code itself. To protect it, run `ssh t3os t3 service protect --yes` and then

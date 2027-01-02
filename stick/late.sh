@@ -17,7 +17,7 @@ install -d -m 750 "$t/etc/sudoers.d"
 echo "$user ALL=(ALL) NOPASSWD:ALL" >"$t/etc/sudoers.d/90-t3os"
 chmod 440 "$t/etc/sudoers.d/90-t3os"
 chmod 755 "$t/usr/local/sbin/t3os-firstboot" "$t/usr/local/sbin/net-watchdog" "$t/usr/local/sbin/t3os-wifi" \
-  "$t/usr/local/sbin/t3os-tailscale-join" "$t/usr/local/sbin/t3os-kernel-check" "$t/usr/local/sbin/t3os-desktop-setup" "$t/usr/local/bin/t3os-space" \
+  "$t/usr/local/sbin/t3os-tailscale-join" "$t/usr/local/sbin/t3os-kernel-check" "$t/usr/local/sbin/t3os-desktop-setup" "$t/usr/local/bin/t3os-space" "$t/usr/local/bin/t3os-scratch" \
   "$t/etc/networkd-dispatcher/routable.d/50-t3os-wifi-powersave" "$t/etc/update-motd.d/01-t3os" "$t/usr/local/lib/t3os/release" \
   "$t/usr/local/lib/t3os/console" "$t/usr/local/lib/t3os/panel" "$t/usr/local/bin/google-chrome"
 install -D -m 644 "$src/build-id" "$t/etc/t3os/build-id"
@@ -70,7 +70,7 @@ chmod 600 "$t/etc/netplan/60-t3os.yaml"
 
 curtin in-target -- systemctl enable t3os-firstboot.service t3os-wifi.service hw-watchdog-load.service \
   net-watchdog.timer chrony-wait.service cpu-performance.service t3os-kernel-check.service t3os-firewall.service \
-  t3os-vm-power-key.service
+  t3os-vm-power-key.service t3os-scratch.timer
 curtin in-target -- systemctl mask sleep.target suspend.target hibernate.target \
   hybrid-sleep.target suspend-then-hibernate.target
 # /tmp on disk. The 26.04 default is a RAM tmpfs that agents fill.

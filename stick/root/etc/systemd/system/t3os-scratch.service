@@ -1,0 +1,9 @@
+[Unit]
+Description=Make the scratch folder on /home and remove old files in it
+# A clock that is days ahead would make every folder look old.
+After=time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/t3os-scratch clean
+Nice=10

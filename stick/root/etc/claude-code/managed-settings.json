@@ -15,6 +15,11 @@
             "type": "command",
             "command": "/usr/local/bin/t3os update --notice",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "if [ -d /home/.tmp ] && [ -x /usr/local/bin/t3os-scratch ]; then /usr/local/bin/t3os-scratch start; fi",
+            "timeout": 10
           }
         ]
       }

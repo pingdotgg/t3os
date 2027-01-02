@@ -1,0 +1,9 @@
+[Unit]
+Description=Remove old scratch files each day
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1d
+
+[Install]
+WantedBy=timers.target

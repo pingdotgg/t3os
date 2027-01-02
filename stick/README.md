@@ -289,3 +289,4 @@ The main files in `root/`:
 | `usr/local/sbin/net-watchdog` | Repairs a lost network. It never restarts the PC |
 | `usr/local/sbin/t3os-kernel-check` | The kernel error at each start |
 | `etc/sysctl.d/90-t3os.conf` | Restart after a crash, more file watchers, sandboxes for browsers |
+| `usr/local/bin/t3os-scratch` | Temporary files of agents in `/home/.tmp`, when `/home` is larger than `/`. A hook makes a folder for each session, `agent-shell.sh` sets `TMPDIR`, and `t3os-scratch.timer` removes unused folders each day |
