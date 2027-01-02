@@ -395,6 +395,17 @@ class SecretTests(unittest.TestCase):
                 self.assertNotIn("example.com", result.stdout + result.stderr)
 
 
+class ToolTests(unittest.TestCase):
+    def test_the_package_commands_install_every_tool_that_the_build_needs(self):
+        script, guide = (STICK / "build.sh").read_text(), (STICK.parent / "docs/setup-by-hand.md").read_text()
+        for command in ("sudo apt install python3 curl openssh-client xorriso",
+                        "sudo dnf install python3 curl openssh-clients xorriso",
+                        "sudo pacman -S python curl openssh libisoburn"):
+            with self.subTest(command=command):
+                self.assertIn(command, script)
+                self.assertIn(f"`{command}`", guide)
+
+
 class WaitTests(unittest.TestCase):
     """One answer per try, and optionally a second PC that always gives the same answer."""
 
