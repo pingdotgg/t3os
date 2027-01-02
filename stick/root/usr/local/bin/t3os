@@ -181,7 +181,9 @@ def newest_copy(newest: Optional[Release]) -> Tuple[Copy, str]:
     # Check again: a withdrawn release stays in a cache that cannot be written.
     saved = [copy for copy in map(tarball, CACHE.glob("t3os-*.tar.gz")) if copy.release
              and (not newest or number(copy.release.version) < number(newest.version))]
-    return max(saved + [installed], key=lambda copy: number(copy.release and copy.release.version)), note
+    if saved:
+        return max(saved, key=lambda copy: number(copy.release.version)), note
+    return installed, note
 
 
 # ----------------------------------------------------------------- this PC

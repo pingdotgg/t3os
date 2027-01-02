@@ -187,6 +187,19 @@ class ReleaseTests(CommandTests):
                 self.server.files = {}
                 self.assertIn(advice, self.run_command("guide", "catches")[1].splitlines())
 
+    def test_the_offline_guide_keeps_the_last_confirmed_release_over_the_bundled_one(self):
+        # The 0.0.10 on the PC was withdrawn. After one online check the verified
+        # 0.0.2 stays in the cache, and offline it must win over the bundled copy.
+        for name, body in release_files(NEXT).items():
+            path = self.tmp / "guide" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        self.publish(NEW)
+        self.assertIn("advice from 0.0.2", self.run_command("guide", "catches")[1])
+        self.server.files = {}
+        self.assertIn("advice from 0.0.2", self.run_command("guide", "catches")[1])
+        self.assertIn("steps from 0.0.2", self.run_command("update")[1])
+
     def test_a_file_that_is_not_the_release_is_not_used(self):
         self.publish(NEW, VERSION=text(NEXT))
         _, out = self.run_command("guide", "catches")
