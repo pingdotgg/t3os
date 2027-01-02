@@ -547,6 +547,40 @@ wait $two
 
 
 class DevToolsTests(unittest.TestCase):
+    def test_downloads_match_the_linux_processor(self):
+        # Let every release lookup succeed and every download fail, so we see all the URLs.
+        stubs = dict.fromkeys("cloc bun fnm vp pnpm opencode ccusage npx".split(), "") | {
+            "uname": 'if [ "$1" = -s ]; then echo "$SYSTEM"; else echo "$CPU"; fi',
+            "curl": """for url; do :; done
+                case $url in
+                    */releases/latest) echo "${url%latest}tag/v1" ;;
+                    *go.dev/VERSION*) echo go1 ;;
+                    *) echo "${url##*/}" >>"$HOME/downloads"; exit 22 ;;
+                esac"""}
+        for system, cpu, files in (
+            ("Linux", "x86_64", ["jq-linux-amd64", "delta-v1-x86_64-unknown-linux-musl.tar.gz",
+                                 "lazygit_1_Linux_x86_64.tar.gz", "fd-v1-x86_64-unknown-linux-musl.tar.gz",
+                                 "ripgrep-v1-x86_64-unknown-linux-musl.tar.gz", "just-v1-x86_64-unknown-linux-musl.tar.gz",
+                                 "tokei-x86_64-unknown-linux-gnu.tar.gz", "yt-dlp_linux", "ffmpeg-master-latest-linux64-gpl.tar.xz",
+                                 "hyperfine-v1-x86_64-unknown-linux-musl.tar.gz", "go1.linux-amd64.tar.gz"]),
+            ("Linux", "aarch64", ["jq-linux-arm64", "delta-v1-aarch64-unknown-linux-gnu.tar.gz",
+                                  "lazygit_1_Linux_arm64.tar.gz", "fd-v1-aarch64-unknown-linux-musl.tar.gz",
+                                  "ripgrep-v1-aarch64-unknown-linux-musl.tar.gz", "just-v1-aarch64-unknown-linux-musl.tar.gz",
+                                  "tokei-aarch64-unknown-linux-gnu.tar.gz", "yt-dlp_linux_aarch64", "ffmpeg-master-latest-linuxarm64-gpl.tar.xz",
+                                  "hyperfine-v1-aarch64-unknown-linux-musl.tar.gz", "go1.linux-arm64.tar.gz"]),
+            ("Linux", "riscv64", []), ("Darwin", "x86_64", []), ("Darwin", "arm64", [])):
+            with self.subTest(system=system, cpu=cpu), tempfile.TemporaryDirectory() as tmp:
+                for name, text in stubs.items():
+                    Path(tmp, name).write_text(f"#!/bin/sh\n{text}\n")
+                    Path(tmp, name).chmod(0o755)
+                for name in ("bash", "mkdir", "mktemp", "rm", "cat", "head", "tar"):
+                    Path(tmp, name).symlink_to(shutil.which(name))
+                Path(tmp, "downloads").touch()
+                result = subprocess.run(["bash", str(STICK / "install-linux-user.sh")], text=True, capture_output=True,
+                                        env={"HOME": tmp, "PATH": tmp, "SYSTEM": system, "CPU": cpu})
+                self.assertEqual(result.returncode, 1)
+                self.assertCountEqual(Path(tmp, "downloads").read_text().splitlines(), files, result.stderr)
+
     def test_a_tool_from_github_needs_a_release_tag(self):
         tools = {  # its newest tag, the file of that release, and where the program is in it
             "delta": ("0.1", "delta-0.1-x86_64-unknown-linux-musl.tar.gz", "delta-0.1-x86_64-unknown-linux-musl/delta"),
